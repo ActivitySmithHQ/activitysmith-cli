@@ -362,10 +362,23 @@ for (const url of ["javascript:alert(1)", "file:///tmp/file", "activitysmith://i
     assert.notEqual(result.code, 0); assert.equal(result.request, null);
   });
 }
-for (const [type,url,valid] of [["open_url","http://example.com",true], ["open_url","x-safari-https://example.com",true], ["open_url","spotify://",false], ["webhook","http://example.com",false], ["webhook","spotify://",false]]) {
+for (const [type,url,valid] of [["open_url","http://example.com",true], ["open_url","x-safari-https://example.com",true], ["open_url","spotify://",true], ["open_url","spotify:track:123",true], ["open_url","activitysmith://dismiss",false], ["open_url","javascript:alert(1)",false], ["webhook","http://example.com",false], ["webhook","spotify://",false]]) {
   test(`Live Activity ${type} URL policy ${url}`, async () => {
     const result = await runCli([...streamTagArgs, "--action", JSON.stringify({title:"Open",type,url})]);
     assert.equal(result.code === 0, valid, result.stdout + result.stderr);
+  });
+}
+test("Live Activity open_url actions send dismiss_after_action", async () => {
+  const action = {title:"Open Spotify",type:"open_url",url:"spotify://",dismiss_after_action:true};
+  const result = await runCli([...streamTagArgs, "--action", JSON.stringify(action), "--secondary-action", JSON.stringify({...action, dismiss_after_action:false})]);
+  assert.equal(result.code, 0, result.stdout + result.stderr);
+  assert.deepEqual(result.request.body.action, action);
+  assert.equal(result.request.body.secondary_action.dismiss_after_action, false);
+});
+for (const action of [{title:"Ack",type:"webhook",url:"https://example.com/hook",dismiss_after_action:true}, {title:"Open",type:"open_url",url:"spotify://",dismiss_after_action:"yes"}]) {
+  test(`Live Activity rejects dismiss_after_action ${JSON.stringify(action.dismiss_after_action)} on ${action.type}`, async () => {
+    const result = await runCli([...streamTagArgs, "--action", JSON.stringify(action)]);
+    assert.notEqual(result.code, 0); assert.equal(result.request, null);
   });
 }
 for (const flags of [[], ["--tags","finished", "--metadata",'{"ready":false,"count":0}'], ["--clear-tags","--metadata","{}"]]) {

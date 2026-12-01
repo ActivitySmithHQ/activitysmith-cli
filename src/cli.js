@@ -186,31 +186,11 @@ const normalizeHttpsUrl = (value, label) => {
   return parsed.toString();
 };
 
-const normalizeUrlWithSchemes = (value, label, schemes) => {
-  if (typeof value !== "string" || value.trim().length === 0) {
-    throw new Error(`${label} must be a non-empty string`);
-  }
-
-  let parsed;
-  try {
-    parsed = new URL(value.trim());
-  } catch {
-    throw new Error(`${label} must be a valid URL`);
-  }
-
-  const allowedProtocols = schemes.map((scheme) => `${scheme}:`);
-  if (!allowedProtocols.includes(parsed.protocol)) {
-    throw new Error(`${label} must use ${schemes.join(" or ")}`);
-  }
-
-  return parsed.toString();
-};
-
 const normalizeActionUrl = (value, label, type, push = false) => {
   if (type === "open_url") {
     if (push) return normalizeOpenUrl(value, label);
     const normalized = typeof value === "string" ? value.trim().replace(/^x-safari-https:\/\//i, "https://") : value;
-    return normalizeUrlWithSchemes(normalized, label, ["http", "https", "shortcuts"]);
+    return normalizeOpenUrl(normalized, label);
   }
 
   return normalizeHttpsUrl(value, label);
@@ -805,6 +785,16 @@ const parseAction = (value, label, push = false) => {
 
   if (normalizedType === "open_url" && (value.method !== undefined || value.body !== undefined)) {
     throw new Error(`${label} with type=open_url cannot include method or body`);
+  }
+
+  if (!push && value.dismiss_after_action !== undefined) {
+    if (typeof value.dismiss_after_action !== "boolean") {
+      throw new Error(`${label}.dismiss_after_action must be a boolean`);
+    }
+    if (normalizedType !== "open_url") {
+      throw new Error(`${label}.dismiss_after_action is only supported for open_url`);
+    }
+    action.dismiss_after_action = value.dismiss_after_action;
   }
 
   return action;

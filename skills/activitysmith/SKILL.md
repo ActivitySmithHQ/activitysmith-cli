@@ -61,7 +61,8 @@ Default to a Push Notification for "notify me when done." Use a Live Activity wh
 ## URL And Action Rules
 
 - `redirection` / `--redirection`: opens when the notification is tapped.
-- `open_url` action: opens an HTTPS URL or runs a specific iPhone Shortcut with a `shortcuts://run-shortcut?name=...` URL.
+- `open_url` action: opens an HTTPS URL, runs a specific iPhone Shortcut with a `shortcuts://run-shortcut?name=...` URL, or opens an installed app through its URL scheme, such as `spotify://`. App URLs have no web fallback.
+- On a Live Activity `open_url` action, add `"dismiss_after_action": true` to end the Live Activity after the tap.
 - `webhook` action: ActivitySmith backend calls an HTTPS endpoint.
 - `media` must be HTTPS and cannot be combined with actions.
 - Keep action labels short. iOS buttons have limited space.

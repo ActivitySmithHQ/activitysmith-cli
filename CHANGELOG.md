@@ -1,3 +1,7 @@
+## 1.22.0
+
+Live Activity `open_url` buttons can now open installed apps through their URL scheme, such as `spotify://` or `claude://code`. Add `"dismiss_after_action": true` to an `open_url` button in `--action` or `--secondary-action` to end the Live Activity when someone taps it.
+
 ## 1.21.0
 
 Adds `--sound` to `push` and to every `activity` command. Pass one of the 30 sounds bundled with the ActivitySmith app, such as `--sound coin`, `default` for the sound picked in the app, or `none` for no sound.
