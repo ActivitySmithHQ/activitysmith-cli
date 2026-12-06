@@ -889,6 +889,16 @@ Send it tomorrow at 9 instead.
 
 Add `--json` to get the full approval with `status`, `reply`, `selected_option_id`, and `selected_option`.
 
+### Choose a sound
+
+Add `--sound` to choose the sound the approval plays, with the same values as [Push Notification Sounds](#push-notification-sounds). Omit it to play the sound picked on the device. Give each agent its own sound to know which agent asks before you look at the screen:
+
+```bash
+activitysmith approval request "Deploy to production?" \
+  --approve-label "Deploy" \
+  --sound glitch
+```
+
 ### Wait in steps
 
 Some agents stop shell commands after a few minutes. Add `--timeout` to stop waiting early. The command then prints the approval ID and exits with code `3`. Run `approval wait` to keep waiting:
