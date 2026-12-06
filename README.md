@@ -968,9 +968,7 @@ activitysmith push \
   --title "Build Failed 🚨" \
   --message "CI pipeline failed on main branch" \
   --channels "devs,ops"
-```
 
-```bash
 activitysmith activity stream nightly-backup \
   --content-state '{
     "title": "Nightly database backup",
@@ -979,9 +977,7 @@ activitysmith activity stream nightly-backup \
     "currentStep": 1
   }' \
   --channels "devs,ops"
-```
 
-```bash
 activitysmith badge 3 --channels "sales,customer-success"
 ```
 
