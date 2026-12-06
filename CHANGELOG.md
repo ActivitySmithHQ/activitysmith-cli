@@ -1,3 +1,7 @@
+## 1.23.0
+
+Adds `--relevance-score` to Live Activity start, update, and stream commands, so the Live Activity with the highest score shows first in the Dynamic Island and on the Lock Screen.
+
 ## 1.22.0
 
 Live Activity `open_url` buttons can now open installed apps through their URL scheme, such as `spotify://` or `claude://code`. Add `"dismiss_after_action": true` to an `open_url` button in `--action` or `--secondary-action` to end the Live Activity when someone taps it.

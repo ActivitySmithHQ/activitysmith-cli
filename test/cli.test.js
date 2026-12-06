@@ -475,6 +475,36 @@ for (const args of soundCommands) {
   });
 }
 
+const relevanceScoreCommands = [
+  ["activity", "start", "--title", "Deploy", "--type", "progress", "--percentage", "20"],
+  ["activity", "update", "--activity-id", "a", "--title", "Deploy", "--percentage", "50"],
+  ["activity", "stream", "deploy", "--title", "Deploy", "--type", "progress", "--percentage", "50"],
+];
+for (const args of relevanceScoreCommands) {
+  const name = args.slice(0, 2).join(" ");
+  for (const score of [80, 0]) {
+    test(`${name} sends --relevance-score ${score} as a number`, async () => {
+      const result = await runCli([...args, "--relevance-score", String(score)]);
+      assert.equal(result.code, 0, result.stdout + result.stderr);
+      assert.equal(result.request.body.relevance_score, score);
+      assert.equal(result.request.body.content_state?.relevance_score, undefined);
+    });
+  }
+  test(`${name} omits relevance_score by default`, async () => {
+    const result = await runCli(args);
+    assert.equal(result.code, 0, result.stdout + result.stderr);
+    assert.equal(Object.hasOwn(result.request.body ?? {}, "relevance_score"), false);
+  });
+  test(`${name} rejects an invalid --relevance-score before sending`, async () => {
+    for (const score of ["-1", "101", "abc"]) {
+      const result = await runCli([...args, "--relevance-score", score]);
+      assert.notEqual(result.code, 0);
+      assert.equal(result.request, null);
+      assert.match(result.stdout + result.stderr, /relevance-score must be a number from 0 to 100/);
+    }
+  });
+}
+
 test("end-stream with only --sound sends just the sound", async () => {
   const result = await runCli(["activity", "end-stream", "deploy", "--sound", "bell"]);
   assert.equal(result.code, 0, result.stdout + result.stderr);

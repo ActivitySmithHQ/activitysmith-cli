@@ -143,6 +143,19 @@ const LIVE_ACTIVITY_CHANGE_SOUND_HELP = `${SOUND_HELP}. Silent by default; iOS p
 
 const withSound = (request, sound) => (sound === undefined ? request : { ...request, sound });
 
+const parseRelevanceScoreOption = (value) => {
+  const parsed = typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN;
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+    throw new InvalidArgumentError("relevance-score must be a number from 0 to 100");
+  }
+  return parsed;
+};
+
+const RELEVANCE_SCORE_HELP = "Order when several Live Activities run: 0 to 100, higher shows first";
+
+const withRelevanceScore = (request, relevanceScore) =>
+  relevanceScore === undefined ? request : { ...request, relevance_score: relevanceScore };
+
 const parseMetricValueArgument = (value) => {
   if (typeof value !== "string") {
     throw new InvalidArgumentError("value must be a string or number");
@@ -1637,6 +1650,7 @@ addLiveActivityActionOptions(addContentStateOptions(
       `${SOUND_HELP}. A new stream defaults to your Live Activities sound; updates are silent by default, and iOS plays an update sound only while the screen is on`,
       parseSoundOption
     )
+    .option("--relevance-score <number>", RELEVANCE_SCORE_HELP, parseRelevanceScoreOption)
     .option("--metadata <json>", "Metadata JSON object shown in ActivitySmith details")
     .option("--metadata-file <path>", "Path to a Metadata JSON object file")
     .action(async (streamKey, options) => {
@@ -1654,20 +1668,23 @@ addLiveActivityActionOptions(addContentStateOptions(
 
         const response = await client.liveActivities.stream(
           streamKey,
-          withSound(
-            withTags(
-              withTargetChannels(
-                toApiLiveActivityStreamRequest(
-                  contentState,
-                  action,
-                  secondaryAction
+          withRelevanceScore(
+            withSound(
+              withTags(
+                withTargetChannels(
+                  toApiLiveActivityStreamRequest(
+                    contentState,
+                    action,
+                    secondaryAction
+                  ),
+                  options.channels
                 ),
-                options.channels
+                options.clearTags ? [] : options.tags,
+                await loadMetadata(options)
               ),
-              options.clearTags ? [] : options.tags,
-              await loadMetadata(options)
+              options.sound
             ),
-            options.sound
+            options.relevanceScore
           )
         );
 
@@ -1704,6 +1721,7 @@ addLiveActivityActionOptions(addContentStateOptions(
       `${SOUND_HELP} (defaults to your Live Activities sound)`,
       parseSoundOption
     )
+    .option("--relevance-score <number>", RELEVANCE_SCORE_HELP, parseRelevanceScoreOption)
     .option("--metadata <json>", "Metadata JSON object shown in ActivitySmith details")
     .option("--metadata-file <path>", "Path to a Metadata JSON object file")
     .action(async (options) => {
@@ -1717,20 +1735,23 @@ addLiveActivityActionOptions(addContentStateOptions(
         const secondaryAction = await loadLiveActivitySecondaryAction(options);
 
         const response = await client.liveActivities.startLiveActivity({
-          liveActivityStartRequest: withSound(
-            withTags(
-              withTargetChannels(
-                toApiLiveActivityStartRequest(
-                  contentState,
-                  action,
-                  secondaryAction
+          liveActivityStartRequest: withRelevanceScore(
+            withSound(
+              withTags(
+                withTargetChannels(
+                  toApiLiveActivityStartRequest(
+                    contentState,
+                    action,
+                    secondaryAction
+                  ),
+                  options.channels
                 ),
-                options.channels
+                options.tags,
+                await loadMetadata(options)
               ),
-              options.tags,
-              await loadMetadata(options)
+              options.sound
             ),
-            options.sound
+            options.relevanceScore
           ),
         });
 
@@ -1753,6 +1774,7 @@ addLiveActivityActionOptions(addContentStateOptions(
     .option("--tags <tags>", "Replace Tags for this Live Activity (repeatable)", parseTagsOption)
     .option("--clear-tags", "Remove all Tags from this Live Activity")
     .option("--sound <name>", LIVE_ACTIVITY_CHANGE_SOUND_HELP, parseSoundOption)
+    .option("--relevance-score <number>", RELEVANCE_SCORE_HELP, parseRelevanceScoreOption)
     .option("--metadata <json>", "Metadata JSON object shown in ActivitySmith details")
     .option("--metadata-file <path>", "Path to a Metadata JSON object file")
     .action(async (options) => {
@@ -1769,12 +1791,13 @@ addLiveActivityActionOptions(addContentStateOptions(
         const secondaryAction = await loadLiveActivitySecondaryAction(options);
 
         const response = await client.liveActivities.updateLiveActivity({
-          liveActivityUpdateRequest: withSound(withTags(toApiLiveActivityUpdateRequest(
+          liveActivityUpdateRequest: withRelevanceScore(withSound(withTags(toApiLiveActivityUpdateRequest(
             options.activityId,
             contentState,
             action,
             secondaryAction
           ), options.clearTags ? [] : options.tags, await loadMetadata(options)), options.sound),
+          options.relevanceScore),
         });
 
         outputResult(response, globalOptions, [
