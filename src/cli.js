@@ -2200,6 +2200,7 @@ approvalCommand
   )
   .option("--change <path:added:removed>", "A changed file and its line counts, such as src/app.ts:12:3. Repeatable. Adds to the same summary", repeatable(parseChangeArgument))
   .option("--link <[title=]url>", "An https link to open from the review screen, such as a pull request. Repeatable, 5 at most", repeatable(parseLinkArgument))
+  .option("--sound <name>", `${SOUND_HELP} (defaults to the sound picked on the device)`, parseSoundOption)
   .option("--channels <slugs>", "Comma-separated channel slugs. Omit to ask on every paired device")
   .option("--timeout <seconds>", "Stop waiting after this many seconds and exit 3 if still pending", parsePositiveSeconds)
   .option("--no-wait", "Send the request, print the approval ID, and exit without waiting")
@@ -2267,6 +2268,7 @@ approvalCommand
             : {}),
           approve_label: options.approveLabel,
           reject_label: options.rejectLabel,
+          ...(options.sound !== undefined ? { sound: options.sound } : {}),
           ...(channels.length > 0 ? { target_channel_slugs: channels } : {}),
         },
       });

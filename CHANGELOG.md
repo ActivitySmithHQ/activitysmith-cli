@@ -1,3 +1,7 @@
+## 1.24.0
+
+Adds `--sound` to `approval request`, so each agent can ask for approval with its own sound.
+
 ## 1.23.0
 
 Adds `--relevance-score` to Live Activity start, update, and stream commands, so the Live Activity with the highest score shows first in the Dynamic Island and on the Lock Screen.

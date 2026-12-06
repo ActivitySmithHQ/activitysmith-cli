@@ -709,6 +709,34 @@ test("approval request sends the question and context, then exits 0 when approve
   assert.equal(result.stdout, "Approved.");
 });
 
+test("approval request sends --sound, and omits it by default", async () => {
+  for (const sound of ["glitch", "default", "none"]) {
+    const result = await runCliWithApi(
+      ["--api-key", "test", "approval", "request", "Deploy to production?", "--sound", sound],
+      { response: approvalResponse("approved") }
+    );
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.requests[0].body.sound, sound);
+  }
+  const result = await runCliWithApi(
+    ["--api-key", "test", "approval", "request", "Deploy to production?"],
+    { response: approvalResponse("approved") }
+  );
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(Object.hasOwn(result.requests[0].body, "sound"), false);
+});
+
+test("approval request rejects an empty or too long --sound before sending", async () => {
+  for (const sound of ["", "  ", "x".repeat(51)]) {
+    const result = await runCliWithApi(
+      ["--api-key", "test", "approval", "request", "Deploy to production?", "--sound", sound],
+      { response: approvalResponse("approved") }
+    );
+    assert.notEqual(result.code, 0);
+    assert.equal(result.requests.length, 0);
+  }
+});
+
 test("approval request names the coding agent that runs the CLI", async () => {
   const fromClaudeCode = await runCliWithApi(["--api-key", "test", "approval", "request", "Deploy?"], {
     response: approvalResponse("approved"),

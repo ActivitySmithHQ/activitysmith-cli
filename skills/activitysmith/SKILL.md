@@ -218,7 +218,7 @@ activitysmith approval request "Send the pricing update email to 214 customers?"
 - Exit `3` (`Still pending`): run `activitysmith approval wait <approval-id> --timeout 100`. Repeat until it exits with another code.
 - Exit `2`: the request failed. Report the error and do not do the action.
 
-The question is the Push Notification title. Keep it short. The user taps the notification to open a review screen with everything else. Use a concrete approve label, such as Send, Deploy, or Buy. For a shell command, pass the exact command with `--command`. Add `--details` for context, `--git-changes` before a commit, push, or deploy, `--link` for a pull request or preview, and `--screenshot <file>` for visual changes. If the action is no longer needed, run `activitysmith approval cancel <approval-id>`.
+The question is the Push Notification title. Keep it short. The user taps the notification to open a review screen with everything else. Use a concrete approve label, such as Send, Deploy, or Buy. For a shell command, pass the exact command with `--command`. Add `--details` for context, `--git-changes` before a commit, push, or deploy, `--link` for a pull request or preview, and `--screenshot <file>` for visual changes. If the user picked a sound for your approvals, pass it with `--sound <name>`. If the action is no longer needed, run `activitysmith approval cancel <approval-id>`.
 
 When the user should pick between 2 to 4 approaches, offer options instead of approve and reject:
 
