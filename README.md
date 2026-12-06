@@ -725,6 +725,22 @@ activitysmith activity stream deploy-api \
   --sound "glitch"
 ```
 
+### Live Activity Priority
+
+When several Live Activities run at once, iOS shows one in the Dynamic Island and lists the rest on the Lock Screen. Set `--relevance-score` on a start, update, or stream to choose the order. Send a number from 0 to 100. Higher numbers show first. Leave it out, and iOS picks the order. The score changes only the order. Every Live Activity is still delivered. A stream keeps its score until you send a new one.
+
+```bash
+activitysmith activity stream deploy-api \
+  --content-state '{
+    "title": "Deploying API",
+    "subtitle": "Step 2 of 4",
+    "type": "segmented_progress",
+    "numberOfSteps": 4,
+    "currentStep": 2
+  }' \
+  --relevance-score 90
+```
+
 ## Lock Screen Widgets
 
 ![Lock screen widgets](https://cdn.activitysmith.com/features/lock-screen-widgets.png)
