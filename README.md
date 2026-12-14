@@ -372,7 +372,7 @@ Use a stable `stream_key` to identify the metric, job, deployment, or system you
 
 #### Value
 
-![Value Live Activity stream example](https://cdn.activitysmith.com/features/value-live-activity.png)
+![Value Live Activity example](https://cdn.activitysmith.com/features/value-live-activity.png)
 
 ```bash
 activitysmith activity stream revenue-today \
@@ -390,7 +390,7 @@ Send a string or number in `value`. Strings keep their formatting, including cur
 
 #### Stats
 
-![Stats Live Activity stream example](https://cdn.activitysmith.com/features/stats-live-activity.png)
+![Stats Live Activity example](https://cdn.activitysmith.com/features/stats-live-activity.png)
 
 ```bash
 activitysmith activity stream sales-hourly \
@@ -411,7 +411,7 @@ activitysmith activity stream sales-hourly \
 
 #### Alert
 
-![Alert Live Activity stream example](https://cdn.activitysmith.com/features/alert-live-activity.png)
+![Alert Live Activity example](https://cdn.activitysmith.com/features/alert-live-activity.png)
 
 ```bash
 activitysmith activity stream customer-ops \
@@ -432,7 +432,7 @@ activitysmith activity stream customer-ops \
 
 #### Metrics
 
-![Metrics Live Activity stream example](https://cdn.activitysmith.com/features/metrics-live-activity-start.png)
+![Metrics Live Activity example](https://cdn.activitysmith.com/features/metrics-live-activity-start.png)
 
 ```bash
 activitysmith activity stream prod-web-1 \
@@ -449,7 +449,7 @@ activitysmith activity stream prod-web-1 \
 
 #### Segmented Progress
 
-![Segmented Progress Live Activity stream example](https://cdn.activitysmith.com/features/update-live-activity.png)
+![Segmented Progress Live Activity example](https://cdn.activitysmith.com/features/update-live-activity.png)
 
 ```bash
 activitysmith activity stream nightly-backup \
@@ -464,7 +464,7 @@ activitysmith activity stream nightly-backup \
 
 #### Progress
 
-![Progress Live Activity stream example](https://cdn.activitysmith.com/features/progress-live-activity.png)
+![Progress Live Activity example](https://cdn.activitysmith.com/features/progress-live-activity.png)
 
 ```bash
 activitysmith activity stream search-reindex \
@@ -478,7 +478,7 @@ activitysmith activity stream search-reindex \
 
 #### Timer
 
-![Timer Live Activity stream example](https://cdn.activitysmith.com/features/timer-live-activity.png)
+![Timer Live Activity example](https://cdn.activitysmith.com/features/timer-live-activity.png)
 
 ```bash
 activitysmith activity stream benchmark-run \
@@ -491,7 +491,7 @@ activitysmith activity stream benchmark-run \
   }'
 ```
 
-For a countdown, send `durationSeconds`. Leave it out on later stream updates to preserve the running timer. Supplying a new duration restarts the countdown.
+For a countdown, send `durationSeconds`. Leave it out on later updates to preserve the running timer. Supplying a new duration restarts the countdown.
 
 To start at 00:00 and count up, set `countsDown` to `false` and leave out `durationSeconds`.
 
@@ -724,7 +724,7 @@ activitysmith activity stream deploy-api \
 
 ### Live Activity Priority
 
-When several Live Activities run at once, iOS shows one in the Dynamic Island and lists the rest on the Lock Screen. Set `--relevance-score` on a start, update, or stream to choose the order. Send a number from 0 to 100. Higher numbers show first. Leave it out, and iOS picks the order. The score changes only the order. Every Live Activity is still delivered. A stream keeps its score until you send a new one.
+When several Live Activities run at once, iOS shows one in the Dynamic Island and lists the rest on the Lock Screen. Set `--relevance-score` when you start or update a Live Activity to choose the order. Send a number from 0 to 100. Higher numbers show first. Leave it out, and iOS picks the order. The score changes only the order. Every Live Activity is still delivered. A Live Activity keeps its score until you send a new one.
 
 ```bash
 activitysmith activity stream deploy-api \
