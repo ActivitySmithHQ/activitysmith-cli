@@ -147,7 +147,7 @@ activitysmith push \
 activitysmith push \
   --title "Homepage ready" \
   --message "Your agent finished the redesign." \
-  --media "https://cdn.example.com/output/homepage-v2.png"
+  --media "https://cdn.example.com/homepage-v2.png"
 ```
 
 Attach images, videos, or audio to your Push Notifications. Press and hold the notification to preview the media.
