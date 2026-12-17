@@ -568,8 +568,8 @@ test("push still requires a title when sending", async () => {
 const cliUrl = new URL("../src/cli.js", import.meta.url).href;
 const withoutAgentEnv = (env) => Object.fromEntries(Object.entries(env).filter(([key]) => !AGENT_ENV_VARS.includes(key)));
 
-// `routes` maps a URL path suffix to its response; other requests get `response`.
-const runCliWithApi = (args, { response, routes = {}, env = {}, cwd = process.cwd() }) =>
+// `routes` maps a URL path suffix to its response; other requests get `response` with `status`.
+const runCliWithApi = (args, { response, status = 200, routes = {}, env = {}, cwd = process.cwd() }) =>
   new Promise((resolve, reject) => {
     const runner = `
       const routes = JSON.parse(process.env.CLI_TEST_ROUTES);
@@ -583,7 +583,7 @@ const runCliWithApi = (args, { response, routes = {}, env = {}, cwd = process.cw
         }) + "\\n");
         const route = Object.keys(routes).find((suffix) => new URL(url).pathname.endsWith(suffix));
         const body = route ? JSON.stringify(routes[route]) : process.env.CLI_TEST_RESPONSE;
-        return new Response(body, { status: 200, headers: { "Content-Type": "application/json" } });
+        return new Response(body, { status: route ? 200 : Number(process.env.CLI_TEST_STATUS), headers: { "Content-Type": "application/json" } });
       };
       process.argv = ["node", "activitysmith", ...JSON.parse(process.env.CLI_TEST_ARGS)];
       await import(${JSON.stringify(cliUrl)});
@@ -596,6 +596,7 @@ const runCliWithApi = (args, { response, routes = {}, env = {}, cwd = process.cw
         CLI_TEST_ARGS: JSON.stringify(args),
         CLI_TEST_RESPONSE: JSON.stringify(response),
         CLI_TEST_ROUTES: JSON.stringify(routes),
+        CLI_TEST_STATUS: String(status),
       },
     });
     let stdout = "";
@@ -1060,4 +1061,320 @@ test("metrics create without options uses the API defaults", async () => {
   assert.equal(result.request.method, "PUT");
   assert.equal(result.request.url, "https://activitysmith.com/api/metrics/deploy.success_rate");
   assert.equal(result.request.body, null);
+});
+
+const scheduledSend = (overrides = {}) => ({
+  schedule_id: "sch_1",
+  kind: "push_notification",
+  status: "scheduled",
+  status_reason: null,
+  send_at: "2027-01-05T09:00:00.000Z",
+  stream_key: null,
+  request: { title: "Standup in 5 minutes" },
+  result: null,
+  created_at: "2027-01-05T08:55:00.000Z",
+  finished_at: null,
+  ...overrides,
+});
+
+const scheduledAccepted = (overrides = {}) => ({
+  success: true,
+  scheduled: true,
+  ...scheduledSend(overrides),
+  message: "Scheduled for 2027-01-05T09:00:00.000Z",
+});
+
+for (const [delay, seconds] of [["300", 300], ["90s", 90], ["5m", 300], ["2h", 7200], ["1h30m", 5400], ["7d", 604800], ["30d", 2592000]]) {
+  test(`push --in ${delay} sends send_in_seconds ${seconds}`, async () => {
+    const result = await runCli(["push", "--title", "Standup", "--in", delay]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.request.body.send_in_seconds, seconds);
+    assert.equal("send_at" in result.request.body, false);
+  });
+}
+
+for (const delay of ["0", "0s", "31d", "1h30", "abc", "5x", "-5", "1.5h", ""]) {
+  test(`push rejects --in ${JSON.stringify(delay)} before sending`, async () => {
+    const result = await runCli(["push", "--title", "Standup", "--in", delay]);
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /--in must/);
+    assert.equal(result.request, null);
+  });
+}
+
+for (const [time, sendAt] of [
+  ["2027-01-05T09:00:00Z", "2027-01-05T09:00:00.000Z"],
+  ["2027-01-05T11:00:00+02:00", "2027-01-05T09:00:00.000Z"],
+  ["2027-01-05 04:00-0500", "2027-01-05T09:00:00.000Z"],
+  ["2027-01-05T16:00:00+07", "2027-01-05T09:00:00.000Z"],
+  ["2027-01-05t09:00:00z", "2027-01-05T09:00:00.000Z"],
+  ["2028-02-29T09:00:00Z", "2028-02-29T09:00:00.000Z"],
+]) {
+  test(`push --at ${time} sends send_at in UTC`, async () => {
+    const result = await runCli(["push", "--title", "Standup", "--at", time]);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.request.body.send_at, sendAt);
+    assert.equal("send_in_seconds" in result.request.body, false);
+  });
+}
+
+for (const time of ["2027-01-05T09:00:00", "2027-01-05", "2027-01-05 09:00"]) {
+  test(`push rejects --at without a time zone: ${time}`, async () => {
+    const result = await runCli(["push", "--title", "Standup", "--at", time]);
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /--at needs a time zone/);
+    assert.equal(result.request, null);
+  });
+}
+
+// `new Date()` rolls these over (2027-02-30 becomes March 2), so they must fail before sending.
+for (const time of ["2027-02-30T09:00:00Z", "2027-02-29T09:00:00Z", "2027-04-31T09:00:00Z", "2027-01-05T24:00:00Z",
+  "2027-01-05T09:00:60Z", "2027-01-05T09:00:00+24:00"]) {
+  test(`push rejects an --at time that does not exist: ${time}`, async () => {
+    const result = await runCli(["push", "--title", "Standup", "--at", time]);
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /--at is not a date and time that exists/);
+    assert.equal(result.request, null);
+  });
+}
+
+test("push rejects an --at value that is not a time", async () => {
+  const result = await runCli(["push", "--title", "Standup", "--at", "tomorrow"]);
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /--at must be an ISO 8601 time with a time zone/);
+  assert.equal(result.request, null);
+});
+
+for (const args of [["--in", "5m", "--at", "2027-01-05T09:00:00Z"], ["--at", "2027-01-05T09:00:00Z", "--in", "5m"]]) {
+  test(`push rejects --in with --at before sending: ${args.join(" ")}`, async () => {
+    const result = await runCli(["push", "--title", "Standup", ...args]);
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /cannot be used with option/);
+    assert.equal(result.request, null);
+  });
+}
+
+test("push --replace cannot be scheduled", async () => {
+  const result = await runCli(["push", "--title", "Standup", "--replace", "pn-1", "--in", "5m"]);
+  assert.notEqual(result.code, 0);
+  assert.match(result.stdout, /--in and --at cannot be combined with --replace/);
+  assert.equal(result.request, null);
+});
+
+test("push --in prints the scheduled send through the SDK's 202 response", async () => {
+  const result = await runCliWithApi(
+    ["--api-key", "test", "push", "--title", "Standup in 5 minutes", "--in", "1h30m"],
+    { response: scheduledAccepted(), status: 202 }
+  );
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.requests[0].url, "https://activitysmith.com/api/push-notification");
+  assert.equal(result.requests[0].method, "POST");
+  assert.deepEqual(result.requests[0].body, { title: "Standup in 5 minutes", send_in_seconds: 5400 });
+  assert.equal(
+    result.stdout,
+    [
+      "Push Notification scheduled for 2027-01-05 09:00:00 UTC.",
+      "Schedule ID: sch_1",
+      "Cancel it with: activitysmith scheduled cancel sch_1",
+    ].join("\n")
+  );
+});
+
+test("push --at --json prints the raw 202 body", async () => {
+  const result = await runCliWithApi(
+    ["--api-key", "test", "--json", "push", "--title", "Standup in 5 minutes", "--at", "2027-01-05T09:00:00Z"],
+    { response: scheduledAccepted(), status: 202 }
+  );
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.requests[0].body.send_at, "2027-01-05T09:00:00.000Z");
+  assert.deepEqual(JSON.parse(result.stdout), scheduledAccepted());
+});
+
+test("push without --in or --at sends now and prints the usual output", async () => {
+  const result = await runCliWithApi(["--api-key", "test", "push", "--title", "Standup"], {
+    response: { success: true, notification_id: "pn-1", devices_notified: 1 },
+  });
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(result.requests[0].body, { title: "Standup" });
+  assert.match(result.stdout, /^Push sent\./);
+});
+
+test("activity stream --at schedules the stream update", async () => {
+  const result = await runCliWithApi(
+    [
+      "--api-key", "test", "activity", "stream", "nightly-backup",
+      "--title", "Nightly backup", "--type", "progress", "--percentage", "0",
+      "--at", "2027-01-05T09:00:00Z",
+    ],
+    { response: scheduledAccepted({ kind: "live_activity_stream_set", stream_key: "nightly-backup", request: {} }), status: 202 }
+  );
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.requests[0].url, "https://activitysmith.com/api/live-activity/stream/nightly-backup");
+  assert.equal(result.requests[0].method, "PUT");
+  assert.equal(result.requests[0].body.send_at, "2027-01-05T09:00:00.000Z");
+  assert.equal(result.requests[0].body.content_state.title, "Nightly backup");
+  assert.equal(
+    result.stdout,
+    [
+      "Live Activity stream update scheduled for 2027-01-05 09:00:00 UTC.",
+      "Schedule ID: sch_1",
+      "Stream key: nightly-backup",
+      "Cancel it with: activitysmith scheduled cancel sch_1",
+    ].join("\n")
+  );
+});
+
+test("activity stream rejects --in with --at before sending", async () => {
+  const result = await runCli([
+    "activity", "stream", "nightly-backup", "--title", "Backup", "--type", "progress", "--percentage", "0",
+    "--in", "5m", "--at", "2027-01-05T09:00:00Z",
+  ]);
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /cannot be used with option/);
+  assert.equal(result.request, null);
+});
+
+test("activity end-stream --in schedules the end with only the timing field", async () => {
+  const result = await runCliWithApi(
+    ["--api-key", "test", "activity", "end-stream", "nightly-backup", "--in", "10m"],
+    { response: scheduledAccepted({ kind: "live_activity_stream_end", stream_key: "nightly-backup", request: {} }), status: 202 }
+  );
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.requests[0].url, "https://activitysmith.com/api/live-activity/stream/nightly-backup");
+  assert.equal(result.requests[0].method, "DELETE");
+  assert.deepEqual(result.requests[0].body, { send_in_seconds: 600 });
+  assert.match(result.stdout, /^Live Activity stream end scheduled for 2027-01-05 09:00:00 UTC\./);
+});
+
+test("activity end-stream --at keeps the other end fields", async () => {
+  const result = await runCli(["activity", "end-stream", "nightly-backup", "--sound", "none", "--at", "2027-01-05T09:00:00Z"]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(result.request.body, { sound: "none", send_at: "2027-01-05T09:00:00.000Z" });
+});
+
+test("scheduled list is the default and sends the filters as a query", async () => {
+  const response = {
+    scheduled: [
+      scheduledSend(),
+      scheduledSend({ schedule_id: "sch_2", kind: "live_activity_stream_end", stream_key: "nightly-backup", request: {}, send_at: "2027-01-05T10:30:00.000Z" }),
+    ],
+    meta: { total: 3, limit: 2, offset: 0, has_more: true, next_offset: 2 },
+    server_time: "2027-01-05T08:56:00.000Z",
+  };
+  const result = await runCliWithApi(
+    ["--api-key", "test", "scheduled", "--status", "scheduled", "--kind", "push_notification", "--stream-key", "nightly backup", "--limit", "2", "--offset", "0"],
+    { response }
+  );
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(
+    result.requests[0].url,
+    "https://activitysmith.com/api/scheduled?status=scheduled&kind=push_notification&stream_key=nightly+backup&limit=2&offset=0"
+  );
+  assert.equal(result.requests[0].method, "GET");
+  assert.equal(result.requests[0].headers.Authorization, "Bearer test");
+  assert.equal(
+    result.stdout,
+    [
+      "3 scheduled sends, showing 2:",
+      "SCHEDULE ID  KIND               STATUS     SEND AT                  STREAM KEY OR TITLE",
+      "sch_1        Push Notification  scheduled  2027-01-05 09:00:00 UTC  Standup in 5 minutes",
+      "sch_2        Live Activity end  scheduled  2027-01-05 10:30:00 UTC  stream nightly-backup",
+      "More scheduled sends exist. Run again with --offset 2 to see them.",
+    ].join("\n")
+  );
+
+  const json = await runCliWithApi(["--api-key", "test", "--json", "scheduled", "list"], { response });
+  assert.equal(json.requests[0].url, "https://activitysmith.com/api/scheduled");
+  assert.deepEqual(JSON.parse(json.stdout), response);
+
+  const empty = await runCliWithApi(["--api-key", "test", "scheduled", "list"], {
+    response: { scheduled: [], meta: { total: 0, limit: 50, offset: 0, has_more: false, next_offset: null }, server_time: "2027-01-05T08:56:00.000Z" },
+  });
+  assert.equal(empty.stdout, "No scheduled sends.");
+});
+
+for (const args of [["--status", "waiting"], ["--kind", "email"], ["--limit", "0"], ["--limit", "101"], ["--offset", "-1"]]) {
+  test(`scheduled list rejects ${args.join(" ")} before sending`, async () => {
+    const result = await runCliWithApi(["--api-key", "test", "scheduled", "list", ...args], { response: {} });
+    assert.notEqual(result.code, 0);
+    assert.equal(result.requests.length, 0);
+  });
+}
+
+test("scheduled get shows the status and result", async () => {
+  const response = {
+    ...scheduledSend({
+      status: "sent",
+      finished_at: "2027-01-05T09:00:01.000Z",
+      result: { http_status: 200, success: true, notification_id: "pn-9", devices_notified: 2 },
+    }),
+    server_time: "2027-01-05T09:05:00.000Z",
+  };
+  const result = await runCliWithApi(["--api-key", "test", "scheduled", "get", "sch_1"], { response });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.requests[0].url, "https://activitysmith.com/api/scheduled/sch_1");
+  assert.equal(result.requests[0].method, "GET");
+  assert.equal(
+    result.stdout,
+    [
+      "Schedule ID: sch_1",
+      "Kind: Push Notification",
+      "Status: sent",
+      "Send at: 2027-01-05 09:00:00 UTC",
+      "Title: Standup in 5 minutes",
+      "Finished at: 2027-01-05 09:00:01 UTC",
+      "Notification ID: pn-9",
+      "Devices notified: 2",
+    ].join("\n")
+  );
+});
+
+test("scheduled cancel deletes the scheduled send", async () => {
+  const response = { success: true, ...scheduledSend({ status: "cancelled", status_reason: "cancelled_by_request" }) };
+  const result = await runCliWithApi(["--api-key", "test", "scheduled", "cancel", "sch_1"], { response });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.requests[0].url, "https://activitysmith.com/api/scheduled/sch_1");
+  assert.equal(result.requests[0].method, "DELETE");
+  assert.equal(result.requests[0].body, null);
+  assert.equal(
+    result.stdout,
+    ["Scheduled send cancelled. It will not go out.", "Schedule ID: sch_1", "It was due at: 2027-01-05 09:00:00 UTC"].join("\n")
+  );
+
+  const json = await runCliWithApi(["--api-key", "test", "--json", "scheduled", "cancel", "sch_1"], { response });
+  assert.deepEqual(JSON.parse(json.stdout), response);
+});
+
+test("scheduled get and cancel explain an unknown schedule ID", async () => {
+  const notFound = { error: "Scheduled send not found", code: "scheduled_send_not_found", message: "No scheduled send sch_x on this account." };
+  for (const command of ["get", "cancel"]) {
+    const result = await runCliWithApi(["--api-key", "test", "scheduled", command, "sch_x"], { response: notFound, status: 404 });
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /^No scheduled send sch_x on this account\. Run activitysmith scheduled list to see your scheduled sends\./);
+    assert.match(result.stderr, /Status: 404/);
+  }
+});
+
+for (const [status, words] of [["sent", "sent"], ["sending", "being sent"], ["cancelled", "cancelled"]]) {
+  test(`scheduled cancel explains a send that is already ${words}`, async () => {
+    const result = await runCliWithApi(["--api-key", "test", "scheduled", "cancel", "sch_1"], {
+      response: { error: "Scheduled send already finished", code: "scheduled_send_not_pending", ...scheduledSend({ status }) },
+      status: 409,
+    });
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, new RegExp(`^Not cancelled: scheduled send sch_1 is already ${words}\\.`));
+    assert.match(result.stderr, /Status: 409/);
+  });
+}
+
+test("scheduled cancel --json prints the 409 error details", async () => {
+  const result = await runCliWithApi(["--api-key", "test", "--json", "scheduled", "cancel", "sch_1"], {
+    response: { code: "scheduled_send_not_pending", ...scheduledSend({ status: "sent" }) },
+    status: 409,
+  });
+  assert.equal(result.code, 1);
+  const { error } = JSON.parse(result.stdout);
+  assert.equal(error.message, "Not cancelled: scheduled send sch_1 is already sent.");
+  assert.equal(error.status, 409);
+  assert.equal(error.responseBody.code, "scheduled_send_not_pending");
 });

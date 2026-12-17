@@ -1,3 +1,7 @@
+## 1.25.0
+
+Adds scheduling. Add `--in 5m` or `--at 2027-01-05T09:00:00Z` to `push`, `activity stream`, or `activity end-stream` to send it later, up to 30 days ahead. Use `scheduled list`, `scheduled get`, and `scheduled cancel` to check on a scheduled send or cancel it before it goes out.
+
 ## 1.24.0
 
 Adds `--sound` to `approval request`, so each agent can ask for approval with its own sound.

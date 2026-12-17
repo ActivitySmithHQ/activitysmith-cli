@@ -795,6 +795,71 @@ Pass `0` to clear the badge.
 activitysmith badge 0
 ```
 
+## Scheduling
+
+Send a Push Notification or a Live Activity update later instead of right now. ActivitySmith stores the request and sends it at the time you pick, so your terminal or script does not need to stay open. See [Scheduling](https://activitysmith.com/docs/scheduling) for how scheduled sends work.
+
+### Schedule a Push Notification
+
+Add `--in` to send it after a delay. It takes seconds, such as `300`, or a duration, such as `90s`, `5m`, `2h`, or `1h30m`:
+
+```bash
+activitysmith push \
+  --title "Standup in 5 minutes" \
+  --in 5m
+# Push Notification scheduled for 2027-01-05 09:00:00 UTC.
+# Schedule ID: sch_4f2a9c1e7b3d5a8e6c0f1b2d
+```
+
+Nothing is sent yet. Keep the Schedule ID to check on it or cancel it.
+
+To send at an exact time, use `--at` instead with an ISO 8601 time with a time zone. Choose a time up to 30 days ahead. Use `--in` or `--at`, not both.
+
+```bash
+activitysmith push \
+  --title "Your trial ends tomorrow" \
+  --at 2027-01-05T09:00:00Z
+```
+
+### Schedule Live Activity Updates
+
+`activity stream` and `activity end-stream` take the same flags. This starts a 15-minute timer in one minute and ends it 16 minutes from now:
+
+```bash
+activitysmith activity stream standup-timer \
+  --title "Standup" \
+  --type timer \
+  --duration-seconds 900 \
+  --in 1m
+
+activitysmith activity end-stream standup-timer \
+  --in 16m
+```
+
+Updates to the same stream go out in order of their send times.
+
+### List and Cancel Scheduled Sends
+
+List what is still waiting:
+
+```bash
+activitysmith scheduled list --status scheduled
+```
+
+Filter by `--status`, `--kind`, or `--stream-key`.
+
+Cancel a scheduled send before it goes out:
+
+```bash
+activitysmith scheduled cancel sch_4f2a9c1e7b3d5a8e6c0f1b2d
+```
+
+After it goes out, `scheduled get` shows the result, such as the Notification ID it created:
+
+```bash
+activitysmith scheduled get sch_4f2a9c1e7b3d5a8e6c0f1b2d
+```
+
 ## Approvals
 
 Let your agents ask for your approval before they act, such as sending an email to customers or deploying to production. The request reaches your iPhone as a Time Sensitive Push Notification. Tap it to open the request on a review screen in the ActivitySmith app. Approve or reject it, or write a reply. The agent waits for your answer and continues only when you approve.

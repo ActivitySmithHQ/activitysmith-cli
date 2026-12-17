@@ -156,6 +156,117 @@ const RELEVANCE_SCORE_HELP = "Order when several Live Activities run: 0 to 100, 
 const withRelevanceScore = (request, relevanceScore) =>
   relevanceScore === undefined ? request : { ...request, relevance_score: relevanceScore };
 
+const MAX_SCHEDULE_SECONDS = 30 * 24 * 60 * 60;
+const DURATION_UNIT_SECONDS = { d: 86400, h: 3600, m: 60, s: 1 };
+
+// Accepts plain seconds (300) or units in the order d, h, m, s (90s, 5m, 2h, 1h30m, 7d).
+const parseDelayOption = (value) => {
+  const text = typeof value === "string" ? value.trim().toLowerCase() : "";
+  const match = /^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(text);
+  if (!text || !match) {
+    throw new InvalidArgumentError("--in must be seconds (300) or a duration such as 90s, 5m, 2h, or 1h30m");
+  }
+  const [, days, hours, minutes, seconds] = match;
+  // A bare number is seconds, but "1h30" is ambiguous; require the unit after another unit.
+  if (seconds !== undefined && (days || hours || minutes) && !text.endsWith("s")) {
+    throw new InvalidArgumentError("--in must end with a unit when it has several parts, such as 1h30m");
+  }
+  const total =
+    Number(days ?? 0) * DURATION_UNIT_SECONDS.d +
+    Number(hours ?? 0) * DURATION_UNIT_SECONDS.h +
+    Number(minutes ?? 0) * DURATION_UNIT_SECONDS.m +
+    Number(seconds ?? 0);
+  if (total < 1 || total > MAX_SCHEDULE_SECONDS) {
+    throw new InvalidArgumentError("--in must be from 1 second to 30 days");
+  }
+  return total;
+};
+
+const ISO_WITH_ZONE =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}(?::?\d{2})?)$/i;
+
+const daysInMonth = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+// Parses an --at time, or returns null for a time that does not exist. `new Date()` alone rolls
+// impossible dates over ("2027-02-30" becomes March 2), so the calendar fields are checked first.
+const parseZonedTime = (text) => {
+  const match = ISO_WITH_ZONE.exec(text);
+  if (!match) return null;
+  const [, year, month, day, hour, minute, second = "0", zone] = match;
+  const [y, mo, d, h, mi, se] = [year, month, day, hour, minute, second].map(Number);
+  if (mo < 1 || mo > 12 || d < 1 || d > daysInMonth(y, mo) || h > 23 || mi > 59 || se > 59) return null;
+  const isUtc = zone.toUpperCase() === "Z";
+  const offsetHours = isUtc ? 0 : Number(zone.slice(1, 3));
+  const offsetMinutes = isUtc ? 0 : Number(zone.replace(":", "").slice(3) || "0");
+  if (offsetHours > 23 || offsetMinutes > 59) return null;
+  const offset = isUtc ? "Z" : `${zone.slice(0, 3)}:${String(offsetMinutes).padStart(2, "0")}`;
+  const date = new Date(`${text.slice(0, text.length - zone.length).replace(" ", "T").toUpperCase()}${offset}`);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+const ISO_WITHOUT_ZONE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?$/;
+
+// Sends the time as UTC. A time without a zone is rejected, because it would depend on the machine's time zone.
+const parseSendAtOption = (value) => {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (ISO_WITHOUT_ZONE.test(text)) {
+    throw new InvalidArgumentError(
+      "--at needs a time zone. Add Z for UTC or an offset such as +02:00, for example 2027-01-05T09:00:00Z"
+    );
+  }
+  if (!ISO_WITH_ZONE.test(text)) {
+    throw new InvalidArgumentError("--at must be an ISO 8601 time with a time zone, such as 2027-01-05T09:00:00Z");
+  }
+  const date = parseZonedTime(text);
+  if (!date) {
+    throw new InvalidArgumentError("--at is not a date and time that exists. Check the day of the month, the hour, and the offset");
+  }
+  return date.toISOString();
+};
+
+// `--in` and `--at` on commands that can send later. `action` starts the help text, such as "Send the Push Notification".
+const addScheduleOptions = (command, action) =>
+  command
+    .addOption(
+      new Option(
+        "--in <delay>",
+        `${action} later, after a delay such as 300 (seconds), 90s, 5m, 2h, or 1h30m. Up to 30 days`
+      )
+        .argParser(parseDelayOption)
+        .conflicts("at")
+    )
+    .addOption(
+      new Option(
+        "--at <time>",
+        `${action} later, at an ISO 8601 time with a time zone, such as 2027-01-05T09:00:00Z. Up to 30 days ahead`
+      ).argParser(parseSendAtOption)
+    );
+
+const withSchedule = (request, options) => {
+  if (options.in !== undefined) return { ...request, send_in_seconds: options.in };
+  if (options.at !== undefined) return { ...request, send_at: options.at };
+  return request;
+};
+
+const isScheduling = (options) => options.in !== undefined || options.at !== undefined;
+
+const formatUtcTime = (value) => {
+  const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  if (Number.isNaN(time)) return value ?? "unknown time";
+  return `${new Date(time).toISOString().slice(0, 19).replace("T", " ")} UTC`;
+};
+
+// Lines for a 202 response. Returns null when the response was not scheduled.
+const scheduledResultLines = (response, subject) => {
+  if (response?.scheduled !== true) return null;
+  const scheduleId = response.schedule_id;
+  return [
+    `${subject} scheduled for ${formatUtcTime(response.send_at)}.`,
+    scheduleId ? `Schedule ID: ${scheduleId}` : null,
+    response.stream_key ? `Stream key: ${response.stream_key}` : null,
+    scheduleId ? `Cancel it with: activitysmith scheduled cancel ${scheduleId}` : null,
+  ];
+};
+
 const parseMetricValueArgument = (value) => {
   if (typeof value !== "string") {
     throw new InvalidArgumentError("value must be a string or number");
@@ -1412,7 +1523,9 @@ const pushCommand = program
     parseTagsOption
   )
   .option("--metadata <json>", "Metadata JSON object shown in ActivitySmith details")
-    .option("--metadata-file <path>", "Path to a Metadata JSON object file")
+    .option("--metadata-file <path>", "Path to a Metadata JSON object file");
+
+addScheduleOptions(pushCommand, "Send the Push Notification")
     .action(async (options) => {
     const globalOptions = program.opts();
 
@@ -1438,12 +1551,15 @@ const pushCommand = program
             "--channels, --interruption-level, and --sound cannot be combined with --replace. Replacements go to the original recipients and arrive silently."
           );
         }
+        if (isScheduling(options)) {
+          throw new Error("--in and --at cannot be combined with --replace. A replacement goes out right away.");
+        }
         if (options.replace.trim() === "") {
           throw new Error("--replace requires the notification ID from the original push output.");
         }
       }
 
-      const pushNotificationRequest = withTargetChannels(
+      const pushNotificationRequest = withSchedule(withTargetChannels(
         {
           title: options.title,
           message: options.message,
@@ -1467,7 +1583,7 @@ const pushCommand = program
           metadata: await loadMetadata(options),
         },
         options.channels
-      );
+      ), options);
 
       const isReplacement = options.replace !== undefined;
       const response = isReplacement
@@ -1478,7 +1594,7 @@ const pushCommand = program
       const devicesNotified = response?.devices_notified ?? response?.devicesNotified;
       const notificationId = response?.notification_id ?? response?.notificationId;
 
-      outputResult(response, globalOptions, [
+      outputResult(response, globalOptions, scheduledResultLines(response, "Push Notification") ?? [
         isReplacement ? "Push replaced." : "Push sent.",
         response?.success !== undefined
           ? `Success: ${response.success}`
@@ -1625,7 +1741,7 @@ const activityCommand = program
   .command("activity")
   .description("Start, update, and end Live Activities");
 
-addLiveActivityActionOptions(addContentStateOptions(
+addLiveActivityActionOptions(addContentStateOptions(addScheduleOptions(
   activityCommand
     .command("stream")
     .description("Send a stateless Live Activity stream update")
@@ -1652,7 +1768,9 @@ addLiveActivityActionOptions(addContentStateOptions(
     )
     .option("--relevance-score <number>", RELEVANCE_SCORE_HELP, parseRelevanceScoreOption)
     .option("--metadata <json>", "Metadata JSON object shown in ActivitySmith details")
-    .option("--metadata-file <path>", "Path to a Metadata JSON object file")
+    .option("--metadata-file <path>", "Path to a Metadata JSON object file"),
+  "Send this update"
+)
     .action(async (streamKey, options) => {
       const globalOptions = program.opts();
 
@@ -1668,7 +1786,7 @@ addLiveActivityActionOptions(addContentStateOptions(
 
         const response = await client.liveActivities.stream(
           streamKey,
-          withRelevanceScore(
+          withSchedule(withRelevanceScore(
             withSound(
               withTags(
                 withTargetChannels(
@@ -1685,12 +1803,12 @@ addLiveActivityActionOptions(addContentStateOptions(
               options.sound
             ),
             options.relevanceScore
-          )
+          ), options)
         );
 
         const activityId = response?.activityId ?? response?.activity_id;
         const operation = response?.operation;
-        outputResult(response, globalOptions, [
+        outputResult(response, globalOptions, scheduledResultLines(response, "Live Activity stream update") ?? [
           "Live Activity stream reconciled.",
           streamKey ? `Stream key: ${streamKey}` : null,
           operation ? `Operation: ${operation}` : null,
@@ -1853,7 +1971,7 @@ addLiveActivityActionOptions(addContentStateOptions(
   { includeAutoDismiss: true }
 ));
 
-addLiveActivityActionOptions(addContentStateOptions(
+addLiveActivityActionOptions(addContentStateOptions(addScheduleOptions(
   activityCommand
     .command("end-stream")
     .description("End a stateless Live Activity stream")
@@ -1862,7 +1980,9 @@ addLiveActivityActionOptions(addContentStateOptions(
     .option("--clear-tags", "Clear existing Tags")
     .option("--sound <name>", LIVE_ACTIVITY_CHANGE_SOUND_HELP, parseSoundOption)
     .option("--metadata <json>", "Metadata as a JSON object")
-    .option("--metadata-file <path>", "Metadata JSON file path")
+    .option("--metadata-file <path>", "Metadata JSON file path"),
+  "End the Live Activity"
+)
     .action(async (streamKey, options) => {
       const globalOptions = program.opts();
 
@@ -1876,7 +1996,7 @@ addLiveActivityActionOptions(addContentStateOptions(
         const action = await loadLiveActivityAction(options);
         const secondaryAction = await loadLiveActivitySecondaryAction(options);
 
-        const request =
+        let request =
           contentState !== undefined ||
           action !== undefined ||
           secondaryAction !== undefined || tags !== undefined || metadata !== undefined ||
@@ -1891,11 +2011,12 @@ addLiveActivityActionOptions(addContentStateOptions(
         if (tags !== undefined) request.tags = tags;
         if (metadata !== undefined) request.metadata = metadata;
         if (options.sound !== undefined) request.sound = options.sound;
+        if (isScheduling(options)) request = withSchedule(request ?? {}, options);
         const response = await client.liveActivities.endStream(streamKey, request);
 
         const activityId = response?.activityId ?? response?.activity_id;
         const operation = response?.operation;
-        outputResult(response, globalOptions, [
+        outputResult(response, globalOptions, scheduledResultLines(response, "Live Activity stream end") ?? [
           "Live Activity stream ended.",
           streamKey ? `Stream key: ${streamKey}` : null,
           operation ? `Operation: ${operation}` : null,
@@ -1974,6 +2095,174 @@ devicesCommand
       );
     } catch (error) {
       await handleError(error, globalOptions);
+    }
+  });
+
+const SCHEDULED_STATUSES = ["scheduled", "sending", "sent", "failed", "cancelled"];
+const SCHEDULED_KINDS = ["push_notification", "live_activity_stream_set", "live_activity_stream_end"];
+const SCHEDULED_KIND_LABELS = {
+  push_notification: "Push Notification",
+  live_activity_stream_set: "Live Activity update",
+  live_activity_stream_end: "Live Activity end",
+};
+const SCHEDULED_STATUS_WORDS = { sending: "being sent" };
+
+const parseScheduledLimit = (value) => {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
+    throw new InvalidArgumentError("limit must be a whole number from 1 to 100");
+  }
+  return parsed;
+};
+
+const parseScheduledOffset = (value) => {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    throw new InvalidArgumentError("offset must be a whole number, 0 or more");
+  }
+  return parsed;
+};
+
+const describeScheduledTarget = (scheduled) =>
+  scheduled.stream_key ? `stream ${scheduled.stream_key}` : (scheduled.request?.title ?? "");
+
+const scheduledTable = (items) => {
+  const rows = [
+    ["SCHEDULE ID", "KIND", "STATUS", "SEND AT", "STREAM KEY OR TITLE"],
+    ...items.map((scheduled) => [
+      scheduled.schedule_id,
+      SCHEDULED_KIND_LABELS[scheduled.kind] ?? scheduled.kind,
+      scheduled.status,
+      formatUtcTime(scheduled.send_at),
+      describeScheduledTarget(scheduled),
+    ]),
+  ];
+  const widths = rows[0].map((_, column) => Math.max(...rows.map((row) => String(row[column] ?? "").length)));
+  return rows.map((row) =>
+    row.map((cell, column) => (column === row.length - 1 ? String(cell ?? "") : String(cell ?? "").padEnd(widths[column]))).join("  ").trimEnd()
+  );
+};
+
+const scheduledDetailLines = (scheduled) => {
+  const result = scheduled.result ?? null;
+  const notificationId = result?.notification_id;
+  const activityId = result?.activity_id;
+  return [
+    `Schedule ID: ${scheduled.schedule_id}`,
+    `Kind: ${SCHEDULED_KIND_LABELS[scheduled.kind] ?? scheduled.kind}`,
+    `Status: ${scheduled.status}`,
+    scheduled.status_reason ? `Reason: ${scheduled.status_reason}` : null,
+    `Send at: ${formatUtcTime(scheduled.send_at)}`,
+    scheduled.stream_key ? `Stream key: ${scheduled.stream_key}` : null,
+    scheduled.request?.title ? `Title: ${scheduled.request.title}` : null,
+    scheduled.finished_at ? `Finished at: ${formatUtcTime(scheduled.finished_at)}` : null,
+    notificationId ? `Notification ID: ${notificationId}` : null,
+    activityId ? `Activity ID: ${activityId}` : null,
+    result?.devices_notified !== undefined ? `Devices notified: ${result.devices_notified}` : null,
+    result?.message && scheduled.status === "failed" ? `Message: ${result.message}` : null,
+    scheduled.status === "scheduled" ? `Cancel it with: activitysmith scheduled cancel ${scheduled.schedule_id}` : null,
+  ];
+};
+
+const readErrorJson = async (response) => {
+  try {
+    return await response.clone().json();
+  } catch {
+    return null;
+  }
+};
+
+// Replaces the generic "Request failed" message for an unknown or finished scheduled send.
+const explainScheduledError = async (error, scheduleId) => {
+  const status = error?.response?.status;
+  if (status === 404) {
+    error.message = `No scheduled send ${scheduleId} on this account. Run activitysmith scheduled list to see your scheduled sends.`;
+  } else if (status === 409) {
+    const body = await readErrorJson(error.response);
+    const state = SCHEDULED_STATUS_WORDS[body?.status] ?? body?.status;
+    error.message = state
+      ? `Not cancelled: scheduled send ${scheduleId} is already ${state}.`
+      : `Not cancelled: scheduled send ${scheduleId} is no longer waiting to go out.`;
+  }
+  return error;
+};
+
+const scheduledCommand = program
+  .command("scheduled")
+  .description("List, check, and cancel Push Notifications and Live Activity updates scheduled with --in or --at");
+
+scheduledCommand
+  .command("list", { isDefault: true })
+  .description("List scheduled sends, latest first. With --status scheduled, the soonest comes first")
+  .addOption(new Option("--status <status>", "Only list scheduled sends with this status").choices(SCHEDULED_STATUSES))
+  .addOption(new Option("--kind <kind>", "Only list this kind of scheduled send").choices(SCHEDULED_KINDS))
+  .option("--stream-key <key>", "Only list updates for this Live Activity stream")
+  .option("--limit <number>", "Maximum scheduled sends to list, 1 to 100 (default 50)", parseScheduledLimit)
+  .option("--offset <number>", "Scheduled sends to skip, for the next page", parseScheduledOffset)
+  .action(async (options) => {
+    const globalOptions = program.opts();
+
+    try {
+      const token = await requireApiKey(globalOptions);
+      const params = new URLSearchParams();
+      if (options.status) params.set("status", options.status);
+      if (options.kind) params.set("kind", options.kind);
+      if (options.streamKey) params.set("stream_key", options.streamKey);
+      if (options.limit !== undefined) params.set("limit", String(options.limit));
+      if (options.offset !== undefined) params.set("offset", String(options.offset));
+      const query = params.size > 0 ? `?${params}` : "";
+      const result = await apiRequest(`/scheduled${query}`, { token });
+      const items = Array.isArray(result.scheduled) ? result.scheduled : [];
+      const total = result.meta?.total ?? items.length;
+      outputResult(
+        result,
+        globalOptions,
+        items.length === 0
+          ? ["No scheduled sends."]
+          : [
+              `${total} scheduled ${total === 1 ? "send" : "sends"}${items.length < total ? `, showing ${items.length}` : ""}:`,
+              ...scheduledTable(items),
+              result.meta?.has_more ? `More scheduled sends exist. Run again with --offset ${result.meta.next_offset} to see them.` : null,
+            ]
+      );
+    } catch (error) {
+      await handleError(error, globalOptions);
+    }
+  });
+
+scheduledCommand
+  .command("get")
+  .description("Show one scheduled send with its status and result")
+  .argument("<schedule-id>", "Schedule ID from the scheduled output")
+  .action(async (scheduleId) => {
+    const globalOptions = program.opts();
+
+    try {
+      const token = await requireApiKey(globalOptions);
+      const result = await apiRequest(`/scheduled/${encodeURIComponent(scheduleId)}`, { token });
+      outputResult(result, globalOptions, scheduledDetailLines(result));
+    } catch (error) {
+      await handleError(await explainScheduledError(error, scheduleId), globalOptions);
+    }
+  });
+
+scheduledCommand
+  .command("cancel")
+  .description("Cancel a scheduled send before it goes out")
+  .argument("<schedule-id>", "Schedule ID from the scheduled output")
+  .action(async (scheduleId) => {
+    const globalOptions = program.opts();
+
+    try {
+      const token = await requireApiKey(globalOptions);
+      const result = await apiRequest(`/scheduled/${encodeURIComponent(scheduleId)}`, { token, method: "DELETE" });
+      outputResult(result, globalOptions, [
+        "Scheduled send cancelled. It will not go out.",
+        `Schedule ID: ${result.schedule_id ?? scheduleId}`,
+        result.send_at ? `It was due at: ${formatUtcTime(result.send_at)}` : null,
+      ]);
+    } catch (error) {
+      await handleError(await explainScheduledError(error, scheduleId), globalOptions);
     }
   });
 
