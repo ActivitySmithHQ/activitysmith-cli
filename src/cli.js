@@ -182,7 +182,27 @@ const parseDelayOption = (value) => {
   return total;
 };
 
-const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i;
+const ISO_WITH_ZONE =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}(?::?\d{2})?)$/i;
+
+const daysInMonth = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+// Parses an --at time, or returns null for a time that does not exist. `new Date()` alone rolls
+// impossible dates over ("2027-02-30" becomes March 2), so the calendar fields are checked first.
+const parseZonedTime = (text) => {
+  const match = ISO_WITH_ZONE.exec(text);
+  if (!match) return null;
+  const [, year, month, day, hour, minute, second = "0", zone] = match;
+  const [y, mo, d, h, mi, se] = [year, month, day, hour, minute, second].map(Number);
+  if (mo < 1 || mo > 12 || d < 1 || d > daysInMonth(y, mo) || h > 23 || mi > 59 || se > 59) return null;
+  const isUtc = zone.toUpperCase() === "Z";
+  const offsetHours = isUtc ? 0 : Number(zone.slice(1, 3));
+  const offsetMinutes = isUtc ? 0 : Number(zone.replace(":", "").slice(3) || "0");
+  if (offsetHours > 23 || offsetMinutes > 59) return null;
+  const offset = isUtc ? "Z" : `${zone.slice(0, 3)}:${String(offsetMinutes).padStart(2, "0")}`;
+  const date = new Date(`${text.slice(0, text.length - zone.length).replace(" ", "T").toUpperCase()}${offset}`);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
 const ISO_WITHOUT_ZONE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?$/;
 
 // Sends the time as UTC. A time without a zone is rejected, because it would depend on the machine's time zone.
@@ -193,10 +213,14 @@ const parseSendAtOption = (value) => {
       "--at needs a time zone. Add Z for UTC or an offset such as +02:00, for example 2027-01-05T09:00:00Z"
     );
   }
-  if (!ISO_WITH_ZONE.test(text) || Number.isNaN(Date.parse(text.replace(" ", "T")))) {
+  if (!ISO_WITH_ZONE.test(text)) {
     throw new InvalidArgumentError("--at must be an ISO 8601 time with a time zone, such as 2027-01-05T09:00:00Z");
   }
-  return new Date(text.replace(" ", "T")).toISOString();
+  const date = parseZonedTime(text);
+  if (!date) {
+    throw new InvalidArgumentError("--at is not a date and time that exists. Check the day of the month, the hour, and the offset");
+  }
+  return date.toISOString();
 };
 
 // `--in` and `--at` on commands that can send later. `action` starts the help text, such as "Send the Push Notification".

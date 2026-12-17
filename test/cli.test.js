@@ -1106,6 +1106,9 @@ for (const [time, sendAt] of [
   ["2027-01-05T09:00:00Z", "2027-01-05T09:00:00.000Z"],
   ["2027-01-05T11:00:00+02:00", "2027-01-05T09:00:00.000Z"],
   ["2027-01-05 04:00-0500", "2027-01-05T09:00:00.000Z"],
+  ["2027-01-05T16:00:00+07", "2027-01-05T09:00:00.000Z"],
+  ["2027-01-05t09:00:00z", "2027-01-05T09:00:00.000Z"],
+  ["2028-02-29T09:00:00Z", "2028-02-29T09:00:00.000Z"],
 ]) {
   test(`push --at ${time} sends send_at in UTC`, async () => {
     const result = await runCli(["push", "--title", "Standup", "--at", time]);
@@ -1120,6 +1123,17 @@ for (const time of ["2027-01-05T09:00:00", "2027-01-05", "2027-01-05 09:00"]) {
     const result = await runCli(["push", "--title", "Standup", "--at", time]);
     assert.notEqual(result.code, 0);
     assert.match(result.stderr, /--at needs a time zone/);
+    assert.equal(result.request, null);
+  });
+}
+
+// `new Date()` rolls these over (2027-02-30 becomes March 2), so they must fail before sending.
+for (const time of ["2027-02-30T09:00:00Z", "2027-02-29T09:00:00Z", "2027-04-31T09:00:00Z", "2027-01-05T24:00:00Z",
+  "2027-01-05T09:00:60Z", "2027-01-05T09:00:00+24:00"]) {
+  test(`push rejects an --at time that does not exist: ${time}`, async () => {
+    const result = await runCli(["push", "--title", "Standup", "--at", time]);
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /--at is not a date and time that exists/);
     assert.equal(result.request, null);
   });
 }
