@@ -12,15 +12,26 @@ npm install -g activitysmith-cli
 
 ## Agent Skill
 
-Install the ActivitySmith skill when you want Codex, Claude, Cursor, or another skills-compatible agent to decide which ActivitySmith CLI command to run.
+Install the ActivitySmith skill to teach your agent when and how to use the CLI. It works with Claude Code, Codex, Cursor, and other agents that support skills.
 
 ```bash
 npx -y skills@latest add ActivitySmithHQ/activitysmith-cli --skill activitysmith
 ```
 
-Use the skill when an agent should notify you with Push Notifications, include a notification tap or action that can open a URL or run a specific iOS Shortcut, or keep task progress visible with Live Activities.
+Then ask your agent in plain words:
 
-For example, a Codex agent can work on your computer, send a Push Notification when it needs your attention, and include a Shortcut action that runs an `OpenChatGPT` Shortcut on your iPhone so you can continue the conversation in the ChatGPT app.
+- "Notify me when the tests pass."
+- "Show your progress on my Lock Screen."
+- "Ask me before you deploy to production."
+- "Remind me about this pull request in 2 hours."
+
+The skill runs the CLI with `npx`, so you do not need to install the CLI first. The first time, your agent opens your browser so you can sign in.
+
+To get the latest version of the skill, update it:
+
+```bash
+npx -y skills@latest update activitysmith
+```
 
 ## Quickstart
 

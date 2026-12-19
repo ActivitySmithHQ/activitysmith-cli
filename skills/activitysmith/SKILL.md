@@ -1,305 +1,266 @@
 ---
 name: activitysmith
-description: Send ActivitySmith Push Notifications, start, update, and end Live Activities, ask for approval on the user's iPhone before an action, set App Icon Badge Counts, and include notification taps or actions that run a specific iPhone Shortcut from coding agents through the ActivitySmith CLI.
+description: Reach the user on their iPhone or iPad with the ActivitySmith CLI. Send a Push Notification when a task finishes, fails, or needs input, show progress or live numbers on the Lock Screen with Live Activities, ask for the user's approval before an action, schedule sends for later, and update Lock Screen widgets or the app icon badge. Use when the user says things like "notify me when done", "show your progress on my Lock Screen", "ask me before you deploy", "let me pick from my phone", or "remind me in 2 hours".
 ---
 
 # ActivitySmith
 
-Use this skill when the user wants an iPhone/iPad signal from an agent:
+Use this skill to reach the user on their iPhone or iPad when they are away from this conversation.
 
-- "notify me when done"
-- "send me a push notification"
-- "open this Shortcut when I tap the notification"
-- "open ChatGPT when I tap the notification"
-- "keep a metric, status, or progress visible while you work"
-- "show this metric on my Lock Screen"
-- "tell me if you get blocked"
-- "ask me before you send emails to customers"
-- "get my approval before any purchase or deploy"
+Run every command with `npx -y activitysmith-cli@latest`, so it always matches these instructions. It needs Node.js 24 or later. Add `--help` to any command to see all its options.
 
-The CLI is the tool. This skill is the intent mapping and recipe layer.
+If you already have ActivitySmith MCP tools, such as `send_push_notification`, use those tools instead of the CLI. The guidance below still applies.
 
-## Requirements
+## Pick the Right Signal
 
-- `activitysmith` must be available in `PATH`.
-- The CLI must be signed in with `activitysmith auth login`, or have `ACTIVITYSMITH_API_KEY` set in the shell or in `skills/activitysmith/.env`.
-- Use bundled scripts from `./skills/activitysmith/scripts/` when available.
-- Use direct `activitysmith ...` commands for simple one-liners or widget metrics.
-- Examples below assume the skill is installed at `./skills/activitysmith`. If not, replace that prefix with the actual skill directory.
+| What is happening | Use |
+| --- | --- |
+| Something happened: a task finished, failed, or needs the user | [Push Notification](#push-notifications) |
+| Something keeps changing, and the user wants to follow it | [Live Activity](#live-activities) |
+| You need the user's answer before you go on | [Approval](#approvals) |
+| The user wants it later, not now | [Scheduling](#scheduling) |
+| One number should stay in view after the task ends | [Widget metric or badge](#widget-metrics-and-badge) |
+| Code should send events without you: CI, a server, a cron job | [API key](#api-keys-for-code) |
 
-If auth is missing (`activitysmith auth status` says it is not signed in), run:
+For "notify me when done", send one Push Notification at the end. Start a Live Activity only when the user asks to follow along, or when a long task has progress worth showing.
+
+## Before the First Send
+
+1. Check the sign-in:
 
 ```bash
-activitysmith auth login
+npx -y activitysmith-cli@latest auth status
 ```
 
-It opens the user's browser and waits until they approve, then saves the sign-in for this machine. If no browser can open, it prints a URL for the user to visit. Never ask the user to paste an API key into chat.
-
-Before the first send, check that a device is paired:
+2. If it says `Not signed in.`, sign in. The command opens the user's browser and waits for their approval. If no browser can open, it prints a URL for them to visit. Add `--no-browser` to print the URL without trying.
 
 ```bash
-activitysmith devices list
+npx -y activitysmith-cli@latest auth login
 ```
 
-If it prints `No paired devices.`, give the user the App Store link it prints. Ask them to sign in to the app with the same account and allow notifications, then run `devices list` again.
-
-## Pick The Right Signal
-
-- Push Notification: one important event, completion, blocker, review request, or handoff.
-- Push Notification replacement: an earlier Push Notification is out of date and should be swapped, not stacked.
-- Push Notification dismissal: an earlier Push Notification no longer needs attention, such as a question the user already answered somewhere else.
-- Push Notification with redirection: tapping the notification should open a URL or run a specific Shortcut that already exists on the user's iPhone.
-- Push Notification with actions: long-press should show up to 4 buttons.
-- Live Activity: a real-time metric, operational state, or ongoing task should stay visible.
-- Widget metric: one stable value should stay visible after the task ends.
-- Approval: the user asked to approve a kind of action before you do it.
-- Channels: only specific teammates/devices should receive the update.
-- Tags: related Push Notifications and Live Activities should be grouped in history.
-
-Default to a Push Notification for "notify me when done." Use a Live Activity when the user wants a real-time metric or state to remain visible, or when a long-running task needs progress updates.
-
-## URL And Action Rules
-
-- `redirection` / `--redirection`: opens when the notification is tapped.
-- `open_url` action: opens an HTTPS URL, runs a specific iPhone Shortcut with a `shortcuts://run-shortcut?name=...` URL, or opens an installed app through its URL scheme, such as `spotify://`. App URLs have no web fallback.
-- On a Live Activity `open_url` action, add `"dismiss_after_action": true` to end the Live Activity after the tap.
-- `webhook` action: ActivitySmith backend calls an HTTPS endpoint.
-- `media` must be HTTPS and cannot be combined with actions.
-- Keep action labels short. iOS buttons have limited space.
-- Live Activities support one action button. Push Notifications support up to 4 actions.
-- Encode Shortcut names with spaces: `Open Jarvis` becomes `Open%20Jarvis`.
-
-## Recipes
-
-### Notify When Done
-
-Use this when the user says "notify me when done" or when a long task completes.
+3. Check that an iPhone or iPad is paired:
 
 ```bash
-./skills/activitysmith/scripts/send_push.sh \
-  -t "Task finished" \
-  -m "Your agent finished the task."
+npx -y activitysmith-cli@latest devices list
 ```
 
-### Replace A Notification When The Status Changes
+If it prints `No paired devices.`, give the user the App Store link it prints. Ask them to sign in to the app with the same account and allow notifications. Then run `devices list` again.
 
-Use this to update a Push Notification you already sent, for example when an incident you alerted on is resolved. Every push prints a `Notification ID`. Pass it with `-R` to swap the old notification for the new one on the Lock Screen and in history. The replacement is silent and goes to the same recipients.
+The sign-in is saved on this computer, so do this once. Where no browser is available, set the `ACTIVITYSMITH_API_KEY` environment variable instead. Never ask the user to paste an API key into chat.
+
+## Push Notifications
+
+Put what happened in the title. Put the result or the next step in the message.
 
 ```bash
-./skills/activitysmith/scripts/send_push.sh \
-  -t "🚨 checkout-api is down" \
-  -m "500 errors on 62% of requests."
-# Output includes: Notification ID: Xk3pQ8mV2nR7tL9wB4yZ
-
-./skills/activitysmith/scripts/send_push.sh \
-  -R "Xk3pQ8mV2nR7tL9wB4yZ" \
-  -t "✅ checkout-api recovered" \
-  -m "Error rate is back to normal. Incident resolved."
+npx -y activitysmith-cli@latest push \
+  --title "Checkout tests pass" \
+  --message "Fixed the tax rounding bug. 148 tests pass. Ready for review."
 ```
 
-### Dismiss A Notification That No Longer Needs Attention
-
-Use this when a Push Notification you sent is no longer relevant, for example after you asked the user a question and they answered it in the terminal. Pass its `Notification ID` to clear it from the Lock Screen and Notification Center. History keeps it.
+Add a link that opens when the user taps the Push Notification:
 
 ```bash
-activitysmith push dismiss "Xk3pQ8mV2nR7tL9wB4yZ"
+npx -y activitysmith-cli@latest push \
+  --title "Pull request ready" \
+  --message "Checkout refactor, 6 files changed." \
+  --redirection "https://github.com/acme/shop/pull/42"
 ```
 
-### Notify With A Shortcut Tap Target
+More options:
 
-Use this when tapping the notification should run a specific Shortcut that already exists on the user's iPhone.
+- `--subtitle`: a second line under the title.
+- `--actions`: up to 4 buttons, shown on a long press. See [Buttons](#buttons).
+- `--media`: an HTTPS link to an image, audio file, or video. It cannot be combined with `--actions`.
+- `--icon`: an HTTPS image link to use as the notification icon, such as a logo.
+- `--interruption-level`: `passive` adds it silently, `active` is the default, and `time-sensitive` can break through Focus. Use `time-sensitive` only for things the user must see now.
+- `--sound`: a bundled sound such as `coin` or `glitch`, or `none`. Leave it out unless the user asks for a sound.
+- `--metadata`: a JSON object with details to show in the app, such as `{"branch":"main"}`.
+
+### Replace or Dismiss
+
+Each `push` prints a `Notification ID`. Keep it if the status can change. A replacement swaps the old Push Notification silently instead of stacking a second one:
 
 ```bash
-./skills/activitysmith/scripts/send_push.sh \
-  -t "Task finished" \
-  -m "Tap to run Test." \
-  -r "shortcuts://run-shortcut?name=Test"
+npx -y activitysmith-cli@latest push \
+  --replace "Xk3pQ8mV2nR7tL9wB4yZ" \
+  --title "checkout-api recovered" \
+  --message "Error rate is back to normal."
 ```
 
-### Notify And Open ChatGPT On Tap
-
-Use this when the user wants to continue with a coding agent from the ChatGPT app on iPhone. The Shortcut must already exist on the user's iPhone and should open the ChatGPT app.
+Dismiss one that no longer needs attention, for example after the user answered you in the terminal:
 
 ```bash
-./skills/activitysmith/scripts/send_push.sh \
-  -t "Input needed" \
-  -m "Tap to continue in ChatGPT." \
-  -r "shortcuts://run-shortcut?name=OpenChatGPT"
+npx -y activitysmith-cli@latest push dismiss "Xk3pQ8mV2nR7tL9wB4yZ"
 ```
 
-### Notify With Action Buttons
+## Live Activities
 
-Use this when the notification should offer multiple follow-up actions.
+Pick a short, stable stream key for the thing you track. The first `activity stream` command starts the Live Activity. Run it again with the same key to update it. There is no ID to save. Send the full state each time: title, type, and values.
+
+For a task with known steps:
 
 ```bash
-./skills/activitysmith/scripts/send_push.sh \
-  -t "Build failed" \
-  -m "CI failed on main." \
-  -a '[{"title":"Open Run","type":"open_url","url":"https://github.com/acme/web/actions/runs/123456789"},{"title":"Chat with Jarvis","type":"open_url","url":"shortcuts://run-shortcut?name=Jarvis"}]'
+npx -y activitysmith-cli@latest activity stream checkout-refactor \
+  --title "Checkout refactor" \
+  --subtitle "Running tests" \
+  --type segmented_progress \
+  --number-of-steps 4 \
+  --current-step 2
 ```
 
-### Send A Rich Push With A Tap Target
-
-Use this when the notification should preview an image, audio file, or video.
+End it when the work is done or has failed. Send the full state once more and say what happened in the subtitle:
 
 ```bash
-./skills/activitysmith/scripts/send_push.sh \
-  -t "Preview ready" \
-  -m "Open the generated screenshot." \
-  -M "https://cdn.example.com/output/homepage.png" \
-  -r "https://github.com/acme/web/pull/482"
+npx -y activitysmith-cli@latest activity end-stream checkout-refactor \
+  --title "Checkout refactor" \
+  --subtitle "Done, 148 tests pass" \
+  --type segmented_progress \
+  --number-of-steps 4 \
+  --current-step 4 \
+  --auto-dismiss-minutes 2
 ```
 
-### Start, Update, And End A Live Activity
+Choose the type by what you show:
 
-Use this when progress should stay visible.
+- `segmented_progress`: known steps, such as build, test, deploy.
+- `progress`: a percentage, such as 42% of rows imported.
+- `timer`: a countdown, or time elapsed.
+- `value`: one number, such as revenue today.
+- `stats`: up to 8 labeled values.
+- `metrics`: two values with bars, such as CPU and memory.
+- `alert`: a status message with an icon and a badge.
 
-```bash
-activity_id="$(./skills/activitysmith/scripts/start_activity.sh \
-  --title "Release deployment" \
-  --subtitle "Preparing rollout" \
-  --type "segmented_progress" \
-  --steps 3 \
-  --current 1 \
-  --id-only)"
+Read [references/live-activities.md](references/live-activities.md) for an example of each type, plus colors, icons, buttons, sounds, and order.
 
-./skills/activitysmith/scripts/update_activity.sh \
-  --activity-id "$activity_id" \
-  --title "Release deployment" \
-  --subtitle "Rolling out services" \
-  --current 2
+Update when a step changes, not on every small change. iOS slows down a Live Activity that keeps updating more often than every couple of minutes.
 
-./skills/activitysmith/scripts/end_activity.sh \
-  --activity-id "$activity_id" \
-  --title "Release deployment" \
-  --subtitle "Deployment complete" \
-  --current 3 \
-  --auto-dismiss 2
-```
+## Approvals
 
-### Add A Shortcut Button To A Live Activity
-
-Use this when tapping a Live Activity button should run a specific iPhone Shortcut or open a local app through a Shortcut.
+Use this when a step is hard to undo, costs money, or reaches other people. Use it also when the user sets a rule, such as "ask me before you send emails to customers". A rule applies every time: ask right before each matching action.
 
 ```bash
-./skills/activitysmith/scripts/start_activity.sh \
-  --title "Deploying payments-api" \
-  --subtitle "Running migrations" \
-  --type "segmented_progress" \
-  --steps 5 \
-  --current 3 \
-  --action '{"title":"Chat with Jarvis","type":"open_url","url":"shortcuts://run-shortcut?name=Jarvis"}'
-```
-
-### Ask For Review Or Report A Blocker
-
-Use this when the agent needs human input.
-
-```bash
-./skills/activitysmith/scripts/send_push.sh \
-  -t "Input needed" \
-  -m "I hit a blocker and need your decision."
-```
-
-### Ask For Approval Before An Action
-
-Use this when the user set a rule, such as "ask me before you send emails to customers" or "get my approval before any purchase". The rule applies every time. Ask right before each matching action:
-
-```bash
-activitysmith approval request "Send the pricing update email to 214 customers?" \
+npx -y activitysmith-cli@latest approval request "Send the pricing update email to 214 customers?" \
   --approve-label "Send" \
   --reject-label "Don't Send" \
   --timeout 100
 ```
 
-- Exit `0` (`Approved.`): do the action.
-- Exit `1` (rejected, timed out, or cancelled): do not do the action. Tell the user.
-- Exit `4` (`Replied.`): the user wrote a reply instead of deciding. Read the text after `Reply:` and follow it. Do not run the original action unless the reply says to.
-- Exit `3` (`Still pending`): run `activitysmith approval wait <approval-id> --timeout 100`. Repeat until it exits with another code.
-- Exit `2`: the request failed. Report the error and do not do the action.
+Act on the exit code:
 
-The question is the Push Notification title. Keep it short. The user taps the notification to open a review screen with everything else. Use a concrete approve label, such as Send, Deploy, or Buy. For a shell command, pass the exact command with `--command`. Add `--details` for context, `--git-changes` before a commit, push, or deploy, `--link` for a pull request or preview, and `--screenshot <file>` for visual changes. If the user picked a sound for your approvals, pass it with `--sound <name>`. If the action is no longer needed, run `activitysmith approval cancel <approval-id>`.
-
-When the user should pick between 2 to 4 approaches, offer options instead of approve and reject:
+- `0`, `Approved.`: do the action.
+- `1`, rejected, timed out, or cancelled: do not do the action. Tell the user.
+- `2`, the request failed: do not do the action. Report the error.
+- `3`, `Still pending`: wait again with the approval ID it printed. Repeat until you get another code.
+- `4`, `Replied.`: follow the text after `Reply:`. Do not do the original action unless the reply says to.
+- `5`, `Chosen:`: do the option after `Option ID:`.
 
 ```bash
-activitysmith approval request "Which settings layout should I ship?" \
-  --option "tabs=Tabs across the top" \
-  --option "sidebar=Sidebar navigation" \
-  --recommended sidebar \
-  --option-screenshot tabs=shots/tabs.png \
-  --option-screenshot sidebar=shots/sidebar.png \
+npx -y activitysmith-cli@latest approval wait apr_Xk3pQ8mV2nR7tL9w --timeout 100
+```
+
+The question is the Push Notification title, so keep it short. A tap opens a review screen. Give the user what they need to decide there:
+
+- `--command`: the exact command that waits for approval. Do not shorten it.
+- `--details`: context, such as what you did and what happens next.
+- `--scope`: where it applies, such as `environment:production`.
+- `--git-changes`: a summary of the diff, before a commit, push, or deploy. Add a range such as `main...HEAD`.
+- `--link`: a pull request or preview, as `"Pull request=https://github.com/acme/shop/pull/42"`.
+- `--screenshot`: a PNG, JPEG, or WebP file of up to 2 MB, for visual changes.
+- `--sound`: a bundled sound, if the user picked one for your approvals.
+
+To let the user pick between 2 to 4 approaches, use options instead of approve and reject:
+
+```bash
+npx -y activitysmith-cli@latest approval request "How should I fix the failing import?" \
+  --option "retry=Retry the 12 failed rows" \
+  --option "skip=Skip them and continue" \
+  --recommended retry \
   --timeout 100
 ```
 
-- Exit `5` (`Chosen:`): do the option whose ID follows `Option ID:`.
-- Exit `4`: follow the reply, as above.
+Add `--option-screenshot retry=shots/retry.png` to show a picture of an option.
 
-### Update A Widget Metric
+Check a request with `approval get <approval-id>`. If the action is no longer needed, run `approval cancel <approval-id>`.
 
-Use this when a stable metric should stay visible on the Lock Screen.
+## Scheduling
 
-```bash
-activitysmith metrics update deploy.success_rate 99.9
-```
-
-String values work too:
+Add `--in` or `--at` to `push`, `activity stream`, or `activity end-stream`. ActivitySmith sends it at that time, so this session can end. Use a delay such as `90s`, `5m`, or `1h30m`, or an exact time with a time zone, up to 30 days ahead.
 
 ```bash
-activitysmith metrics update prod.status healthy
+npx -y activitysmith-cli@latest push \
+  --title "Check the import" \
+  --message "It should be finished by now." \
+  --in 2h
 ```
 
-The first value creates the metric. To set its label and format, such as currency or percent, run `metrics create` first. It is safe to run again:
+It prints a `Schedule ID`. List what is still waiting, or cancel it:
 
 ```bash
-activitysmith metrics create mrr --label MRR --format currency --currency-code USD
+npx -y activitysmith-cli@latest scheduled list --status scheduled
+npx -y activitysmith-cli@latest scheduled cancel sch_4f2a9c1e7b3d5a8e6c0f1b2d
 ```
 
-### Store An API Key For CI
+After it goes out, `scheduled get <schedule-id>` shows the result.
 
-Use this when code that runs elsewhere, like a CI job, server, or cron job, should send Push Notifications or Live Activities. Pipe the key straight into the secret store so it never appears in chat or terminal output:
+## Widget Metrics and Badge
+
+Set the value of a Lock Screen widget. The first value creates the metric:
 
 ```bash
-activitysmith keys create --name "GitHub Actions" --raw | gh secret set ACTIVITYSMITH_API_KEY
+npx -y activitysmith-cli@latest metrics update deploy.success_rate 99.9
 ```
 
-The first `keys create` opens the browser once. Ask the user to approve API key access. Name the secret `ACTIVITYSMITH_API_KEY`, and tell the user where you stored it. Never print or commit the key.
-
-## Tags
-
-Use tags to organize and filter Push Notification and Live Activity history. Tags are created automatically when they are first used.
+Set its label and format, such as currency or percent, with `metrics create`. It is safe to run again:
 
 ```bash
-./skills/activitysmith/scripts/send_push.sh \
-  -t "Task finished" \
-  -m "The customer import completed." \
-  -g "user:382,customer-import"
+npx -y activitysmith-cli@latest metrics create mrr --label "MRR" --format currency --currency-code USD
 ```
 
-## App Icon Badge Count
-
-Use this when a number should stay visible on the ActivitySmith app icon.
+Show a number on the ActivitySmith app icon. Pass `0` to clear it:
 
 ```bash
-activitysmith badge 8333
+npx -y activitysmith-cli@latest badge 12
 ```
 
-Pass `0` to clear the badge. Use `--channels` to target specific team members or devices.
+## API Keys for Code
+
+Code that runs without you, such as a CI job or a server, needs its own API key. Pipe the key straight into the secret store, so it never appears in chat or in terminal output:
 
 ```bash
-activitysmith badge 3 --channels "sales,customer-success"
+npx -y activitysmith-cli@latest keys create --name "GitHub Actions" --raw | gh secret set ACTIVITYSMITH_API_KEY
 ```
 
-## Agent Behavior
+The first time, the user approves API key access in the browser. Tell them where you stored the key. Never print or commit it.
 
-- Be sparse. Send signals at meaningful moments, not every small step.
-- Use clear human titles: "Task finished", "Input needed", "Build failed".
-- Mention the concrete next step in the message.
-- For Shortcut taps, use `--redirection`.
-- For Shortcut buttons, use an `open_url` action with a `shortcuts://` URL.
-- For long-running progress, start one Live Activity, update it, then end it.
-- Add tags when the user wants related Push Notifications and Live Activities grouped in history.
-- Capture the Activity ID when using start/update/end.
-- Never do an action the user asked to approve without an `Approved.` result, or a `Chosen:` or `Replied.` result that asks for it. One approval covers one action.
-- Do not expose API keys, tokens, or secrets in titles, messages, action URLs, or webhook bodies.
-- If a command fails, report the error and do not retry repeatedly without a change.
+## Buttons
+
+Push Notifications take up to 4 buttons in `--actions`. Live Activities take one in `--action`, and some types take a second in `--secondary-action`.
+
+```bash
+npx -y activitysmith-cli@latest push \
+  --title "Build failed" \
+  --message "2 tests fail on main." \
+  --actions '[
+    { "title": "Open Run", "type": "open_url", "url": "https://github.com/acme/shop/actions/runs/123456789" },
+    { "title": "Run Again", "type": "webhook", "url": "https://ci.example.com/hooks/rerun", "method": "POST", "body": { "run": "123456789" } }
+  ]'
+```
+
+- `open_url` opens a web page, or runs a Shortcut on the user's iPhone with `shortcuts://run-shortcut?name=Open%20Jarvis`. The Shortcut must already exist. Encode spaces in its name as `%20`.
+- `webhook` makes ActivitySmith call an HTTPS endpoint.
+- Keep button titles to one or two words.
+
+## Tags and Channels
+
+- `--tags "customer-import,user:382"` groups related Push Notifications and Live Activities in history. Use it when the user wants that.
+- `--channels "ops"` sends to some people or devices only. Send to the whole account unless the user names a Channel.
+
+## Rules
+
+- Send one signal for a result, not one for each step.
+- Never do an action that needs approval without `Approved.`, or a `Chosen:` or `Replied.` result that asks for it. One approval covers one action.
+- Never put API keys, tokens, or other secrets in a title, message, link, button, or approval.
+- Use single quotes around text with a `$`, such as `'$1,240'`. In double quotes, the shell replaces it.
+- If a command fails, report the error. Do not run it again without a change.
+- Say that something was sent only when the command says so.
