@@ -113,6 +113,19 @@ const parseChannelsOption = (value) => {
   return channels;
 };
 
+const parseUsersOption = (value) => {
+  const users = String(value)
+    .split(",")
+    .map((user) => user.trim())
+    .filter((user) => user.length > 0);
+
+  if (users.length === 0) {
+    throw new InvalidArgumentError("users must contain at least one team member email");
+  }
+
+  return users;
+};
+
 const parseTagsOption = (value, previous = []) => {
   if (typeof value !== "string") {
     throw new InvalidArgumentError("tags must be a comma-separated string");
@@ -1185,6 +1198,20 @@ const withTargetChannels = (request, channels) => {
   };
 };
 
+const withTargetUsers = (request, users) => {
+  if (!users || users.length === 0) {
+    return request;
+  }
+
+  return {
+    ...request,
+    target: {
+      ...request.target,
+      users,
+    },
+  };
+};
+
 const withTags = (request, tags, metadata) => {
   if (metadata !== undefined) request = { ...request, metadata };
   if (tags === undefined) {
@@ -1517,6 +1544,14 @@ const pushCommand = program
     "Comma-separated channel slugs (optional)",
     parseChannelsOption
   )
+  .addOption(
+    new Option(
+      "--users <emails>",
+      "Send only to these team members, by the email each one signs in with (comma-separated)"
+    )
+      .argParser(parseUsersOption)
+      .conflicts("channels")
+  )
   .option(
     "--tags <tags>",
     "Comma-separated tags for organizing history (repeatable)",
@@ -1544,11 +1579,12 @@ addScheduleOptions(pushCommand, "Send the Push Notification")
       if (options.replace !== undefined) {
         if (
           options.channels !== undefined ||
+          options.users !== undefined ||
           options.interruptionLevel !== undefined ||
           options.sound !== undefined
         ) {
           throw new Error(
-            "--channels, --interruption-level, and --sound cannot be combined with --replace. Replacements go to the original recipients and arrive silently."
+            "--channels, --users, --interruption-level, and --sound cannot be combined with --replace. Replacements go to the original recipients and arrive silently."
           );
         }
         if (isScheduling(options)) {
@@ -1559,7 +1595,7 @@ addScheduleOptions(pushCommand, "Send the Push Notification")
         }
       }
 
-      const pushNotificationRequest = withSchedule(withTargetChannels(
+      const pushNotificationRequest = withSchedule(withTargetUsers(withTargetChannels(
         {
           title: options.title,
           message: options.message,
@@ -1583,7 +1619,7 @@ addScheduleOptions(pushCommand, "Send the Push Notification")
           metadata: await loadMetadata(options),
         },
         options.channels
-      ), options);
+      ), options.users), options);
 
       const isReplacement = options.replace !== undefined;
       const response = isReplacement
