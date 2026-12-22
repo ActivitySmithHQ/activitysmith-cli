@@ -533,11 +533,66 @@ test("push --replace silently replaces a sent push notification", async () => {
 });
 
 test("push --replace rejects options that only apply to new sends", async () => {
-  for (const extra of [["--channels", "ops"], ["--interruption-level", "passive"], ["--sound", "chime"]]) {
+  for (const extra of [["--channels", "ops"], ["--users", "alex@example.com"], ["--interruption-level", "passive"], ["--sound", "chime"]]) {
     const result = await runCli(["push", "--replace", "pn-1", "--title", "Done", ...extra]);
 
     assert.notEqual(result.code, 0);
     assert.match(result.stdout + result.stderr, /cannot be combined with --replace/);
+    assert.equal(result.request, null);
+  }
+});
+
+test("push --users sends only to the named team members", async () => {
+  const result = await runCli([
+    "push",
+    "--title",
+    "Invoice paid",
+    "--users",
+    " alex@example.com, sam@example.com ,",
+  ]);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.request.url, /\/push-notification$/);
+  assert.deepEqual(result.request.body, {
+    title: "Invoice paid",
+    target: { users: ["alex@example.com", "sam@example.com"] },
+  });
+});
+
+test("push --users works with --in and --at", async () => {
+  const later = await runCli(["push", "--title", "Standup", "--users", "alex@example.com", "--in", "5m"]);
+  assert.equal(later.code, 0, later.stderr);
+  assert.deepEqual(later.request.body, {
+    title: "Standup",
+    target: { users: ["alex@example.com"] },
+    send_in_seconds: 300,
+  });
+
+  const at = await runCli(["push", "--title", "Standup", "--users", "alex@example.com", "--at", "2027-01-05T09:00:00Z"]);
+  assert.equal(at.code, 0, at.stderr);
+  assert.deepEqual(at.request.body, {
+    title: "Standup",
+    target: { users: ["alex@example.com"] },
+    send_at: "2027-01-05T09:00:00.000Z",
+  });
+});
+
+test("push --users cannot be combined with --channels", async () => {
+  for (const args of [["--users", "alex@example.com", "--channels", "ops"], ["--channels", "ops", "--users", "alex@example.com"]]) {
+    const result = await runCli(["push", "--title", "Done", ...args]);
+
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /option '--users <emails>' cannot be used with option '--channels <channels>'/);
+    assert.equal(result.request, null);
+  }
+});
+
+test("push --users rejects an empty value", async () => {
+  for (const value of ["", ",", " , ,"]) {
+    const result = await runCli(["push", "--title", "Done", "--users", value]);
+
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /users must contain at least one team member email/);
     assert.equal(result.request, null);
   }
 });

@@ -251,10 +251,11 @@ npx -y activitysmith-cli@latest push \
 - `webhook` makes ActivitySmith call an HTTPS endpoint.
 - Keep button titles to one or two words.
 
-## Tags and Channels
+## Tags, Channels, and Team Members
 
 - `--tags "customer-import,user:382"` groups related Push Notifications and Live Activities in history. Use it when the user wants that.
 - `--channels "ops"` sends to some people or devices only. Send to the whole account unless the user names a Channel.
+- `--users "alex@example.com"` sends a Push Notification only to these team members, by the email each one signs in with. Use it only when the user names a person. It works with `--in` and `--at`, but not with `--channels`.
 
 ## Rules
 
