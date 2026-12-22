@@ -12,7 +12,7 @@ npm install -g activitysmith-cli
 
 ## Agent Skill
 
-Install the ActivitySmith skill to teach your agent when and how to use the CLI. It works with Claude Code, Codex, Cursor, and other agents that support skills.
+Install the ActivitySmith skill to teach your agent when and how to use the CLI. It works with Claude Code, Codex, Grok Build, and other agents that support skills.
 
 ```bash
 npx -y skills@latest add ActivitySmithHQ/activitysmith-cli --skill activitysmith
@@ -1062,6 +1062,15 @@ activitysmith activity stream nightly-backup \
   --channels "devs,ops"
 
 activitysmith badge 3 --channels "sales,customer-success"
+```
+
+To send a Push Notification only to named [team members](https://activitysmith.com/docs/team#send-to-one-team-member), use `--users` with the email each one signs in with. It works for Push Notifications only. Do not combine it with `--channels`.
+
+```bash
+activitysmith push \
+  --title "Northwind is yours" \
+  --message "Wants a demo for 25 people." \
+  --users "maria@example.com"
 ```
 
 ## Paired Devices
