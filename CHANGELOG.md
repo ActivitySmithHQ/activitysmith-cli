@@ -1,3 +1,7 @@
+## 1.27.0
+
+Adds `--expires-in` to `approval request`. Choose how long the user can answer, from `1m` to `24h`. Without it, a request still expires after 30 minutes.
+
 ## 1.26.0
 
 Adds `--users` to `activitysmith push`. Pass team member emails to send a Push Notification only to those people, right away or with `--in` or `--at`. It cannot be combined with `--channels`.

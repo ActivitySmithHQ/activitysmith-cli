@@ -159,6 +159,10 @@ Act on the exit code:
 npx -y activitysmith-cli@latest approval wait apr_Xk3pQ8mV2nR7tL9w --timeout 100
 ```
 
+Each `--timeout` round costs tokens, because you read the conversation again. If your shell tool can run a command in the background and tell you when it ends, leave out `--timeout` and run it there. The command then waits by itself.
+
+A request expires after 30 minutes. If the user may be away and a late answer is still useful, add `--expires-in 8h`, up to `24h`. If you cannot wait in the background, stop after a few rounds: continue with other work, or tell the user what waits for their answer. Check it later with `approval get <approval-id>`.
+
 The question is the Push Notification title, so keep it short. A tap opens a review screen. Give the user what they need to decide there:
 
 - `--command`: the exact command that waits for approval. Do not shorten it.

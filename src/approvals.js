@@ -207,7 +207,7 @@ export const approvalResultLines = (approval) => {
       ];
     }
     case "timed_out":
-      return ["Timed out. No decision within 30 minutes. Do not continue with the action."];
+      return ["Timed out. No decision before the request expired. Do not continue with the action."];
     case "cancelled":
       return ["Cancelled. Do not continue with the action."];
     case "pending":

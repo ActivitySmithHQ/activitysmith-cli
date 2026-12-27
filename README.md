@@ -890,7 +890,7 @@ activitysmith approval request "Deploy to production?" --approve-label "Deploy" 
 Exit codes for `approval request` and `approval wait`:
 
 - `0`: Approved. Continue with the action.
-- `1`: Rejected, timed out after 30 minutes, or cancelled. Do not continue.
+- `1`: Rejected, timed out, or cancelled. Do not continue.
 - `2`: The request failed, for example because no device is paired.
 - `3`: Still pending after `--timeout`, or sent with `--no-wait`.
 - `4`: Replied. The reply text follows `Reply:`. Follow the reply instead of the original action.
@@ -972,9 +972,21 @@ activitysmith approval request "Deploy to production?" \
   --sound glitch
 ```
 
+### Set a time limit
+
+A request times out after 30 minutes. Add `--expires-in` to change the limit, from `1m` to `24h`:
+
+```bash
+activitysmith approval request "Deploy to production?" \
+  --approve-label "Deploy" \
+  --expires-in 8h
+```
+
+The command waits by itself, so an agent uses no tokens during the wait. For a long wait, the agent must run the command in the background.
+
 ### Wait in steps
 
-Some agents stop shell commands after a few minutes. Add `--timeout` to stop waiting early. The command then prints the approval ID and exits with code `3`. Run `approval wait` to keep waiting:
+Some agents stop shell commands after a few minutes. Add `--timeout` to stop waiting early. It does not change how long the user can answer. The command then prints the approval ID and exits with code `3`. Run `approval wait` to keep waiting:
 
 ```bash
 activitysmith approval request "Publish the release notes?" --timeout 100

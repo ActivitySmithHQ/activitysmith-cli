@@ -782,6 +782,26 @@ test("approval request sends --sound, and omits it by default", async () => {
   assert.equal(Object.hasOwn(result.requests[0].body, "sound"), false);
 });
 
+test("approval request sends --expires-in as minutes, and omits it by default", async () => {
+  const request = (...extra) =>
+    runCliWithApi(["--api-key", "test", "approval", "request", "Deploy to production?", ...extra], {
+      response: approvalResponse("approved"),
+    });
+  for (const [duration, minutes] of [["1m", 1], ["45m", 45], ["1h30m", 90], ["8h", 480], ["24h", 1440], ["1d", 1440], ["600", 10]]) {
+    const result = await request("--expires-in", duration);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.requests[0].body.expires_in_minutes, minutes, duration);
+  }
+  assert.equal("expires_in_minutes" in (await request()).requests[0].body, false);
+
+  for (const duration of ["30", "90s", "0m", "24h1m", "2d", "soon"]) {
+    const result = await request("--expires-in", duration);
+    assert.equal(result.code, 2, duration);
+    assert.match(result.stderr, /--expires-in must be/);
+    assert.equal(result.requests.length, 0);
+  }
+});
+
 test("approval request rejects an empty or too long --sound before sending", async () => {
   for (const sound of ["", "  ", "x".repeat(51)]) {
     const result = await runCliWithApi(

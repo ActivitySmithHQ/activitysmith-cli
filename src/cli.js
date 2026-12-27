@@ -173,22 +173,27 @@ const MAX_SCHEDULE_SECONDS = 30 * 24 * 60 * 60;
 const DURATION_UNIT_SECONDS = { d: 86400, h: 3600, m: 60, s: 1 };
 
 // Accepts plain seconds (300) or units in the order d, h, m, s (90s, 5m, 2h, 1h30m, 7d).
-const parseDelayOption = (value) => {
+const parseDurationSeconds = (value, flag) => {
   const text = typeof value === "string" ? value.trim().toLowerCase() : "";
   const match = /^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(text);
   if (!text || !match) {
-    throw new InvalidArgumentError("--in must be seconds (300) or a duration such as 90s, 5m, 2h, or 1h30m");
+    throw new InvalidArgumentError(`${flag} must be seconds (300) or a duration such as 90s, 5m, 2h, or 1h30m`);
   }
   const [, days, hours, minutes, seconds] = match;
   // A bare number is seconds, but "1h30" is ambiguous; require the unit after another unit.
   if (seconds !== undefined && (days || hours || minutes) && !text.endsWith("s")) {
-    throw new InvalidArgumentError("--in must end with a unit when it has several parts, such as 1h30m");
+    throw new InvalidArgumentError(`${flag} must end with a unit when it has several parts, such as 1h30m`);
   }
-  const total =
+  return (
     Number(days ?? 0) * DURATION_UNIT_SECONDS.d +
     Number(hours ?? 0) * DURATION_UNIT_SECONDS.h +
     Number(minutes ?? 0) * DURATION_UNIT_SECONDS.m +
-    Number(seconds ?? 0);
+    Number(seconds ?? 0)
+  );
+};
+
+const parseDelayOption = (value) => {
+  const total = parseDurationSeconds(value, "--in");
   if (total < 1 || total > MAX_SCHEDULE_SECONDS) {
     throw new InvalidArgumentError("--in must be from 1 second to 30 days");
   }
@@ -2395,6 +2400,17 @@ const parsePositiveSeconds = (value) => {
   return parsed;
 };
 
+const MAX_APPROVAL_EXPIRY_MINUTES = 24 * 60;
+
+// The API takes whole minutes.
+const parseExpiresInOption = (value) => {
+  const minutes = parseDurationSeconds(value, "--expires-in") / 60;
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_APPROVAL_EXPIRY_MINUTES) {
+    throw new InvalidArgumentError("--expires-in must be whole minutes from 1m to 24h, such as 45m or 8h");
+  }
+  return minutes;
+};
+
 // Wraps a parser for a repeatable option so commander reports its errors as invalid arguments.
 const repeatable = (parse) => (value, previous = []) => {
   try {
@@ -2527,6 +2543,11 @@ approvalCommand
   .option("--link <[title=]url>", "An https link to open from the review screen, such as a pull request. Repeatable, 5 at most", repeatable(parseLinkArgument))
   .option("--sound <name>", `${SOUND_HELP} (defaults to the sound picked on the device)`, parseSoundOption)
   .option("--channels <slugs>", "Comma-separated channel slugs. Omit to ask on every paired device")
+  .option(
+    "--expires-in <duration>",
+    "How long the user can answer, such as 45m or 8h. Up to 24h (default: 30m)",
+    parseExpiresInOption
+  )
   .option("--timeout <seconds>", "Stop waiting after this many seconds and exit 3 if still pending", parsePositiveSeconds)
   .option("--no-wait", "Send the request, print the approval ID, and exit without waiting")
   .option("--delivery <surface>", "Deprecated and ignored. Approvals are always Push Notifications")
@@ -2594,6 +2615,7 @@ approvalCommand
           approve_label: options.approveLabel,
           reject_label: options.rejectLabel,
           ...(options.sound !== undefined ? { sound: options.sound } : {}),
+          ...(options.expiresIn !== undefined ? { expires_in_minutes: options.expiresIn } : {}),
           ...(channels.length > 0 ? { target_channel_slugs: channels } : {}),
         },
       });
